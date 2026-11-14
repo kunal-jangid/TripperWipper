@@ -1,0 +1,110 @@
+name: Publish Signed Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-apk:
+    name: Build & Publish APK (master only)
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/master'
+
+    steps:
+      - name: Verify master branch
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/master" ]; then
+            echo "::error::This workflow can only be run on the master branch (current ref: ${GITHUB_REF})."
+            exit 1
+          fi
+
+      - name: Checkout master
+        uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Release Keystore (V1/V2/V3/V4 Digital Signature)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          mkdir -p signing
+          if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${KEYSTORE_PASSWORD}" ] && [ -n "${KEY_ALIAS}" ] && [ -n "${KEY_PASSWORD}" ]; then
+            echo "Using repository release keystore from GitHub Secrets..."
+            echo "${KEYSTORE_BASE64}" | base64 --decode > signing/release.jks
+            echo "KEYSTORE_PATH=signing/release.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=${KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${KEY_PASSWORD}" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Signing secrets not set; generating a valid self-signed release certificate for this build. Configure KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in GitHub Secrets for persistent upgrade signatures."
+            FALLBACK_PASS="TripperWipperReleaseKey2026"
+            keytool -genkeypair -v \
+              -keystore signing/release.jks \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias tripperwipper \
+              -storepass "${FALLBACK_PASS}" \
+              -keypass "${FALLBACK_PASS}" \
+              -dname "CN=TripperWipper, OU=Mobile, O=TripperWipper, L=Bengaluru, S=KA, C=IN"
+            echo "KEYSTORE_PATH=signing/release.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=${FALLBACK_PASS}" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=tripperwipper" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${FALLBACK_PASS}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Run Unit Tests & Assemble Signed Release APK
+        env:
+          RAW_VERSION: ${{ inputs.version }}
+        run: |
+          CLEAN_VERSION="${RAW_VERSION#v}"
+          echo "CLEAN_VERSION=${CLEAN_VERSION}" >> "$GITHUB_ENV"
+          echo "TAG_NAME=v${CLEAN_VERSION}" >> "$GITHUB_ENV"
+          chmod +x ./gradlew
+          ./gradlew testReleaseUnitTest assembleRelease \
+            -PappVersionName="${CLEAN_VERSION}" \
+            -PappVersionCode="${GITHUB_RUN_NUMBER}" \
+            --no-daemon
+
+      - name: Package APK & SHA-256 Checksum
+        run: |
+          APK_SOURCE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "${APK_SOURCE}" ]; then
+            echo "::error::Release APK was not found in app/build/outputs/apk/release"
+            exit 1
+          fi
+          OUT_APK="TripperWipper-v${CLEAN_VERSION}.apk"
+          cp "${APK_SOURCE}" "${OUT_APK}"
+          sha256sum "${OUT_APK}" > "${OUT_APK}.sha256"
+          echo "OUT_APK=${OUT_APK}" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG_NAME }}
+          target_commitish: master
+          name: "TripperWipper ${{ env.TAG_NAME }}"
+          generate_release_notes: true
+          files: |
+            ${{ env.OUT_APK }}
+            ${{ env.OUT_APK }}.sha256
