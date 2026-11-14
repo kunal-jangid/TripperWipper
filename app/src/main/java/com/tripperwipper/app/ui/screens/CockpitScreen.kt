@@ -1,0 +1,626 @@
+package com.tripperwipper.app.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.tripperwipper.app.protocol.NavState
+import com.tripperwipper.app.protocol.TrafficHandedness
+import com.tripperwipper.app.protocol.TripperIcon
+import com.tripperwipper.app.protocol.VirtualPodState
+import com.tripperwipper.app.scraper.UnmatchedManeuverEntry
+import com.tripperwipper.app.service.BleConnectionPhase
+import com.tripperwipper.app.service.LiveTelemetryState
+import com.tripperwipper.app.ui.components.VirtualTripperPodCanvas
+import com.tripperwipper.app.ui.theme.HunterColors
+import com.tripperwipper.app.ui.theme.OneUiShapes
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CockpitScreen(
+    blePhase: BleConnectionPhase,
+    podState: VirtualPodState,
+    telemetry: LiveTelemetryState,
+    deskSimEnabled: Boolean,
+    packetRate: Float,
+    unmatchedLog: List<UnmatchedManeuverEntry>,
+    handedness: TrafficHandedness,
+    onScanAndConnectClick: () -> Unit,
+    onSubmitPin: (String) -> Unit,
+    onToggleDeskSim: (Boolean) -> Unit,
+    onInjectNavState: (NavState) -> Unit,
+    onStartManualRide: () -> Unit,
+    onEndRideNow: () -> Unit,
+    onToggleSimulatedRide: (Boolean) -> Unit
+) {
+    var showPinDialog by remember { mutableStateOf(false) }
+    var pinInput by remember { mutableStateOf("") }
+
+    if (showPinDialog || blePhase == BleConnectionPhase.PIN_REQUIRED) {
+        AlertDialog(
+            onDismissRequest = { showPinDialog = false },
+            containerColor = HunterColors.OneUiSurface,
+            shape = OneUiShapes.CardShape,
+            title = {
+                Text(
+                    text = "Enter Tripper Pod PIN",
+                    color = HunterColors.CrispWhite,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        text = "Enter the 6-digit PIN shown on your Royal Enfield Tripper Pod display:",
+                        color = HunterColors.MutedSlate,
+                        fontSize = 14.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { if (it.length <= 6) pinInput = it.filter(Char::isDigit) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        label = { Text("6-Digit PIN") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = pinInput.length == 6,
+                    shape = OneUiShapes.PillShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue),
+                    onClick = {
+                        onSubmitPin(pinInput)
+                        showPinDialog = false
+                    }
+                ) {
+                    Text("Pair & Save", maxLines = 1)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    shape = OneUiShapes.PillShape,
+                    onClick = { showPinDialog = false }
+                ) {
+                    Text("Cancel", maxLines = 1)
+                }
+            }
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(HunterColors.AmoledBlack)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // One UI 9 Viewing Header
+        Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
+            Text(
+                text = "TripperWipper",
+                color = HunterColors.CrispWhite,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Text(
+                text = "Royal Enfield Tripper Pod Companion",
+                color = HunterColors.MutedSlate,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        // One UI 9 Connection Card (Stacked layout so text & button never crunch)
+        val isConnected = blePhase == BleConnectionPhase.CONNECTED_CLOCK ||
+            blePhase == BleConnectionPhase.CONNECTED_COMPASS ||
+            blePhase == BleConnectionPhase.CONNECTED_NAVIGATING
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
+            shape = OneUiShapes.CardShape
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    isConnected -> HunterColors.OneUiGreen
+                                    blePhase == BleConnectionPhase.SCANNING ||
+                                        blePhase == BleConnectionPhase.CONNECTING -> HunterColors.InstrumentAmber
+                                    else -> HunterColors.MutedSlate
+                                }
+                            )
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Tripper Pod (RE_DISP)",
+                            color = HunterColors.MutedSlate,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = blePhase.label,
+                            color = HunterColors.CrispWhite,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = onScanAndConnectClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    shape = OneUiShapes.PillShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue)
+                ) {
+                    Text(
+                        text = if (isConnected) "Reconnect RE_DISP" else "Scan & Connect RE_DISP",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+
+                if (telemetry.isInGracePeriod) {
+                    Text(
+                        text = "Disconnect grace period active: ride stays open for ${telemetry.graceSecondsRemaining}s",
+                        color = HunterColors.InstrumentAmber,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        // Virtual Tripper Pod Preview Card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
+            shape = OneUiShapes.CardShape
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Live Tripper Pod Mirror",
+                    color = HunterColors.MutedSlate,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                VirtualTripperPodCanvas(podState = podState)
+            }
+        }
+
+        // One UI 9 Ride Telemetry & Start/End Ride Controls Card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
+            shape = OneUiShapes.CardShape
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Ride & Speed Telemetry",
+                        color = HunterColors.CrispWhite,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val statusText = when {
+                        telemetry.isInGracePeriod -> "Grace ${telemetry.graceSecondsRemaining}s"
+                        telemetry.isRecording && telemetry.isSimulatedRide -> "Demo Active"
+                        telemetry.isRecording -> "Recording GPS"
+                        else -> "Standby"
+                    }
+                    val statusColor = when {
+                        telemetry.isInGracePeriod -> HunterColors.InstrumentAmber
+                        telemetry.isRecording -> HunterColors.OneUiGreen
+                        else -> HunterColors.MutedSlate
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(OneUiShapes.PillShape)
+                            .background(HunterColors.OneUiElevated)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = statusText,
+                            color = statusColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                // 2x2 Grid so numbers never crunch horizontally
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TelemetryMetricTile(
+                        modifier = Modifier.weight(1f),
+                        label = "CURRENT SPEED",
+                        value = "%.0f km/h".format(telemetry.currentSpeedKmh),
+                        valueColor = Color(telemetry.currentSpeedBracket.colorHex)
+                    )
+                    TelemetryMetricTile(
+                        modifier = Modifier.weight(1f),
+                        label = "TOP SPEED",
+                        value = "%.0f km/h".format(telemetry.topSpeedKmh),
+                        valueColor = HunterColors.InstrumentAmber
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TelemetryMetricTile(
+                        modifier = Modifier.weight(1f),
+                        label = "DISTANCE",
+                        value = "%.2f km".format(telemetry.totalDistanceMeters / 1000.0),
+                        valueColor = HunterColors.CrispWhite
+                    )
+                    TelemetryMetricTile(
+                        modifier = Modifier.weight(1f),
+                        label = "MOVING TIME",
+                        value = formatDurationMs(telemetry.movingDurationMs),
+                        valueColor = HunterColors.CrispWhite
+                    )
+                }
+
+                // Explicit Start Ride / End Ride Controls
+                if (!telemetry.isRecording) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onStartManualRide,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                            shape = OneUiShapes.PillShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = "Start GPS Ride",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onToggleSimulatedRide(true) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                            shape = OneUiShapes.PillShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = "Start Demo Ride",
+                                color = HunterColors.CrispWhite,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = onEndRideNow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp),
+                        shape = OneUiShapes.PillShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = HunterColors.RebelRed)
+                    ) {
+                        Text(
+                            text = "End Ride & Save to History",
+                            color = HunterColors.CrispWhite,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // Desk Debug Simulator Card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
+            shape = OneUiShapes.CardShape
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp)
+                    ) {
+                        Text(
+                            text = "Desk Debug Simulator",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = HunterColors.CrispWhite,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Test Google Maps scraping & 20-byte packets without the bike",
+                            color = HunterColors.MutedSlate,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Switch(
+                        checked = deskSimEnabled,
+                        onCheckedChange = onToggleDeskSim
+                    )
+                }
+
+                AnimatedVisibility(visible = deskSimEnabled) {
+                    Column(modifier = Modifier.padding(top = 14.dp)) {
+                        Text(
+                            text = "OUTGOING 20-BYTE FRAME (${"%.1f".format(packetRate)} pkt/s • CRC ${if (podState.crcValid) "OK" else "ERR"})",
+                            color = HunterColors.InstrumentAmber,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = podState.rawPacketHex.ifBlank { "No packet sent yet" },
+                            color = HunterColors.CrispWhite,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(HunterColors.OneUiElevated, OneUiShapes.InnerTileShape)
+                                .padding(12.dp)
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = "INJECT MOCK NAVIGATION MANEUVER",
+                            color = HunterColors.MutedSlate,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = false,
+                                shape = OneUiShapes.PillShape,
+                                onClick = {
+                                    onInjectNavState(
+                                        NavState.Active(
+                                            primaryIcon = TripperIcon.TURN_LEFT,
+                                            distanceMeters = 250,
+                                            etaHour24 = 10,
+                                            etaMinute = 45,
+                                            remainingMinutes = 16,
+                                            totalDistanceMeters = 4800,
+                                            rawInstruction = "Turn left onto 100 Feet Rd"
+                                        )
+                                    )
+                                },
+                                label = { Text("Turn Left 250m", maxLines = 1) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                shape = OneUiShapes.PillShape,
+                                onClick = {
+                                    val code = TripperIcon.roundaboutExitCode(2, handedness)
+                                    onInjectNavState(
+                                        NavState.Active(
+                                            primaryIcon = TripperIcon.ROUNDABOUT_CW_BASE,
+                                            customPrimaryIconByte = code,
+                                            distanceMeters = 1200,
+                                            etaHour24 = 11,
+                                            etaMinute = 10,
+                                            remainingMinutes = 35,
+                                            totalDistanceMeters = 18_400,
+                                            rawInstruction = "Roundabout 2nd exit"
+                                        )
+                                    )
+                                },
+                                label = { Text("Roundabout Exit 2", maxLines = 1) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                shape = OneUiShapes.PillShape,
+                                onClick = {
+                                    onInjectNavState(
+                                        NavState.Active(
+                                            primaryIcon = TripperIcon.SHARP_RIGHT,
+                                            nextIcon = TripperIcon.KEEP_LANE_RIGHT,
+                                            distanceMeters = 15,
+                                            etaHour24 = 10,
+                                            etaMinute = 32,
+                                            remainingMinutes = 4,
+                                            totalDistanceMeters = 900,
+                                            rawInstruction = "Sharp right"
+                                        )
+                                    )
+                                },
+                                label = { Text("Sharp Right 15m", maxLines = 1) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                shape = OneUiShapes.PillShape,
+                                onClick = {
+                                    onInjectNavState(
+                                        NavState.Active(
+                                            primaryIcon = TripperIcon.REROUTING,
+                                            distanceMeters = 0,
+                                            isRerouting = true,
+                                            rawInstruction = "Rerouting..."
+                                        )
+                                    )
+                                },
+                                label = { Text("Rerouting", maxLines = 1) }
+                            )
+                            FilterChip(
+                                selected = false,
+                                shape = OneUiShapes.PillShape,
+                                onClick = { onInjectNavState(NavState.Inactive) },
+                                label = { Text("End Route (Idle)", maxLines = 1) }
+                            )
+                        }
+
+                        if (unmatchedLog.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "UNMATCHED NOTIFICATION LOG (${unmatchedLog.size})",
+                                color = HunterColors.InstrumentAmber,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            unmatchedLog.take(3).forEach { entry ->
+                                Text(
+                                    text = "• \"${entry.rawTitle} | ${entry.rawText}\" [dHash=${entry.dHashHex}]",
+                                    color = HunterColors.MutedSlate,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TelemetryMetricTile(
+    modifier: Modifier = Modifier,
+    label: String,
+    value: String,
+    valueColor: Color
+) {
+    Column(
+        modifier = modifier
+            .clip(OneUiShapes.InnerTileShape)
+            .background(HunterColors.OneUiElevated)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Text(
+            text = label,
+            color = HunterColors.MutedSlate,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = value,
+            color = valueColor,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+fun formatDurationMs(durationMs: Long): String {
+    val totalSec = (durationMs / 1000L).coerceAtLeast(0L)
+    val hrs = totalSec / 3600L
+    val mins = (totalSec % 3600L) / 60L
+    val secs = totalSec % 60L
+    return if (hrs > 0) {
+        "%d:%02d:%02d".format(hrs, mins, secs)
+    } else {
+        "%02d:%02d".format(mins, secs)
+    }
+}

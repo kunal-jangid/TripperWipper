@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">TripperWipper</string>
+    <string name="notification_channel_name">Tripper Pod &amp; Ride Telemetry</string>
+</resources>

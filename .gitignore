@@ -1,0 +1,19 @@
+*.iml
+.gradle/
+.kotlin/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+.superpowers/
+docs/superpowers/
+
+# Signing keystores & credentials (never commit to Git)
+*.jks
+*.keystore
+keystore.properties
+signing/
