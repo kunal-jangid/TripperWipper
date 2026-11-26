@@ -32,17 +32,21 @@ android {
         targetSdk = 35
         versionCode = resolvedVersionCode
         versionName = resolvedVersionName
+        manifestPlaceholders["appLabel"] = "TripperWipper"
     }
 
     flavorDimensions += "distribution"
     productFlavors {
         create("standalone") {
             dimension = "distribution"
+            applicationIdSuffix = ".standalone"
+            manifestPlaceholders["appLabel"] = "TripperWipper (Standalone)"
             buildConfigField("Boolean", "IS_STANDALONE", "true")
             buildConfigField("String", "FLAVOR_NAME", "\"standalone\"")
         }
         create("full") {
             dimension = "distribution"
+            manifestPlaceholders["appLabel"] = "TripperWipper (TripperPod)"
             buildConfigField("Boolean", "IS_STANDALONE", "false")
             buildConfigField("String", "FLAVOR_NAME", "\"full\"")
         }
