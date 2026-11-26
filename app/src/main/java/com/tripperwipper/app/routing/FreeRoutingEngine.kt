@@ -18,6 +18,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
+import kotlin.math.roundToInt
 
 data class RoutePoint(val lat: Double, val lng: Double)
 
@@ -158,8 +159,15 @@ object FreeRoutingEngine {
             val urlString = "https://router.project-osrm.org/route/v1/driving/$startLng,$startLat;$destLng,$destLat?overview=full&geometries=geojson&steps=true"
             val connection = URL(urlString).openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
-            connection.connectTimeout = 10000
-            connection.readTimeout = 10000
+            connection.setRequestProperty("User-Agent", "TripperWipper-Android-App/1.0 (motorcycle cockpit)")
+            connection.connectTimeout = 12000
+            connection.readTimeout = 12000
+
+            val responseCode = connection.responseCode
+            if (responseCode !in 200..299) {
+                val err = connection.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+                throw IllegalStateException("OSRM server error ($responseCode): $err")
+            }
 
             val response = connection.inputStream.bufferedReader().use { it.readText() }
             parseOsrmRouteJson(response)
@@ -175,8 +183,9 @@ object FreeRoutingEngine {
         if (routes.length() == 0) throw IllegalStateException("No route found")
 
         val route = routes.getJSONObject(0)
-        val distance = route.getInt("distance")
-        val duration = route.getInt("duration")
+        // OSRM returns distance and duration as doubles (e.g. 12969.2)
+        val distance = route.optDouble("distance", 0.0).roundToInt()
+        val duration = route.optDouble("duration", 0.0).roundToInt()
 
         val geometry = route.getJSONObject("geometry")
         val coords = geometry.getJSONArray("coordinates")
@@ -192,7 +201,7 @@ object FreeRoutingEngine {
             val steps = legs.getJSONObject(0).getJSONArray("steps")
             for (i in 0 until steps.length()) {
                 val step = steps.getJSONObject(i)
-                val stepDist = step.getInt("distance")
+                val stepDist = step.optDouble("distance", 0.0).roundToInt()
                 val maneuver = step.getJSONObject("maneuver")
                 val type = maneuver.optString("type")
                 val modifier = maneuver.optString("modifier")

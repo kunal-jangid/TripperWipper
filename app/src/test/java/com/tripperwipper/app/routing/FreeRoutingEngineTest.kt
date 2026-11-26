@@ -119,4 +119,48 @@ class FreeRoutingEngineTest {
         assertEquals(12.9716, p2.lat, 0.0001)
         assertEquals(77.5946, p2.lng, 0.0001)
     }
+
+    @Test
+    fun `handles floating point distance and duration from real world OSRM`() {
+        val realOsrmJson = """
+            {
+              "code": "Ok",
+              "routes": [
+                {
+                  "geometry": {
+                    "coordinates": [
+                      [77.003852, 28.455092],
+                      [77.0957, 28.496982]
+                    ],
+                    "type": "LineString"
+                  },
+                  "legs": [
+                    {
+                      "steps": [
+                        {
+                          "distance": 168.6,
+                          "duration": 21.7,
+                          "name": "Pataudi Road",
+                          "maneuver": {
+                            "type": "turn",
+                            "modifier": "straight",
+                            "location": [77.003852, 28.455092]
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "distance": 12969.2,
+                  "duration": 1047.1
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val route = FreeRoutingEngine.parseOsrmRouteJson(realOsrmJson)
+        assertEquals(12969, route.totalDistanceMeters)
+        assertEquals(1047, route.totalDurationSeconds)
+        assertEquals(1, route.steps.size)
+        assertEquals(169, route.steps[0].distanceMeters)
+    }
 }

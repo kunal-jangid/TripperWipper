@@ -48,6 +48,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +83,7 @@ import com.tripperwipper.app.service.LiveTelemetryState
 import com.tripperwipper.app.ui.components.VirtualTripperPodCanvas
 import com.tripperwipper.app.ui.theme.HunterColors
 import com.tripperwipper.app.ui.theme.OneUiShapes
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -121,6 +123,31 @@ fun CockpitScreen(
     val isNavigating by navManager.isNavigating.collectAsState()
     val activeDestination by navManager.activeDestinationName.collectAsState()
     val activeRoute by navManager.activeRoute.collectAsState()
+
+    // Auto-polling search suggestions after 2 seconds of no character change
+    LaunchedEffect(searchQuery) {
+        val query = searchQuery.trim()
+        if (query.length < 2) {
+            searchResults = emptyList()
+            return@LaunchedEffect
+        }
+        // Debounce: wait 2000ms after user stops typing
+        delay(2000L)
+        isSearching = true
+        routingStatusText = "Finding options for \"$query\"..."
+        val result = FreeRoutingEngine.searchPlaces(query, context)
+        isSearching = false
+        result.onSuccess { places ->
+            searchResults = places
+            if (places.isNotEmpty()) {
+                routingStatusText = "Found ${places.size} options. Tap one to navigate:"
+            } else {
+                routingStatusText = "No places found for \"$query\"."
+            }
+        }.onFailure { err ->
+            routingStatusText = "Search failed: ${err.message}"
+        }
+    }
 
     val onNavigateToPlace: (GeocodedPlace) -> Unit = { place ->
         keyboardController?.hide()
