@@ -2,6 +2,8 @@ package com.tripperwipper.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,20 +21,34 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.NearMe
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,8 +58,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +73,7 @@ import com.tripperwipper.app.protocol.TrafficHandedness
 import com.tripperwipper.app.protocol.TripperIcon
 import com.tripperwipper.app.protocol.VirtualPodState
 import com.tripperwipper.app.routing.FreeRoutingEngine
+import com.tripperwipper.app.routing.GeocodedPlace
 import com.tripperwipper.app.routing.InAppNavigationManager
 import com.tripperwipper.app.routing.NavigationRoute
 import com.tripperwipper.app.scraper.UnmatchedManeuverEntry
@@ -63,6 +83,7 @@ import com.tripperwipper.app.ui.components.VirtualTripperPodCanvas
 import com.tripperwipper.app.ui.theme.HunterColors
 import com.tripperwipper.app.ui.theme.OneUiShapes
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,6 +104,9 @@ fun CockpitScreen(
     onToggleSimulatedRide: (Boolean) -> Unit
 ) {
     val isStandalone = BuildConfig.IS_STANDALONE
+    val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
     var showPinDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
 
@@ -90,6 +114,68 @@ fun CockpitScreen(
     val navManager = remember { InAppNavigationManager(scope) }
     var isRoutingLoading by remember { mutableStateOf(false) }
     var routingStatusText by remember { mutableStateOf<String?>(null) }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var isSearching by remember { mutableStateOf(false) }
+    var searchResults by remember { mutableStateOf<List<GeocodedPlace>>(emptyList()) }
+    val isNavigating by navManager.isNavigating.collectAsState()
+    val activeDestination by navManager.activeDestinationName.collectAsState()
+    val activeRoute by navManager.activeRoute.collectAsState()
+
+    val onNavigateToPlace: (GeocodedPlace) -> Unit = { place ->
+        keyboardController?.hide()
+        scope.launch {
+            isRoutingLoading = true
+            routingStatusText = "Acquiring current GPS location..."
+            val currentLoc = FreeRoutingEngine.getCurrentLocation(context)
+            val startLat = currentLoc?.lat ?: 12.9716
+            val startLng = currentLoc?.lng ?: 77.5946
+            val locSource = if (currentLoc != null) "Current GPS position" else "Default city location"
+
+            routingStatusText = "Calculating route from $locSource to ${place.shortName}..."
+            val result = FreeRoutingEngine.calculateRoute(
+                startLat = startLat,
+                startLng = startLng,
+                destLat = place.lat,
+                destLng = place.lng
+            )
+            isRoutingLoading = false
+            result.onSuccess { route ->
+                val distKm = String.format(Locale.US, "%.1f", route.totalDistanceMeters / 1000.0)
+                val durMins = (route.totalDurationSeconds / 60).coerceAtLeast(1)
+                routingStatusText = "Navigating to ${place.shortName} • $distKm km (~$durMins mins)"
+                searchResults = emptyList()
+                navManager.startRoute(place.shortName, route)
+            }.onFailure { err ->
+                routingStatusText = "Route calculation failed: ${err.message}"
+            }
+        }
+    }
+
+    val onPerformSearch: () -> Unit = {
+        keyboardController?.hide()
+        val query = searchQuery.trim()
+        if (query.isNotEmpty()) {
+            scope.launch {
+                isSearching = true
+                routingStatusText = "Searching for \"$query\"..."
+                val result = FreeRoutingEngine.searchPlaces(query, context)
+                isSearching = false
+                result.onSuccess { places ->
+                    searchResults = places
+                    if (places.isEmpty()) {
+                        routingStatusText = "No places found for \"$query\"."
+                    } else if (places.size == 1) {
+                        onNavigateToPlace(places.first())
+                    } else {
+                        routingStatusText = "Found ${places.size} locations. Tap one to navigate:"
+                    }
+                }.onFailure { err ->
+                    routingStatusText = "Search failed: ${err.message}"
+                }
+            }
+        }
+    }
 
     if (!isStandalone && (showPinDialog || blePhase == BleConnectionPhase.PIN_REQUIRED)) {
         AlertDialog(
@@ -257,67 +343,253 @@ fun CockpitScreen(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "Free Turn-by-Turn Routing",
-                                color = HunterColors.CrispWhite,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Zero API key • Key-free OpenStreetMap / OSRM",
-                                color = HunterColors.MutedSlate,
-                                fontSize = 12.sp
-                            )
+                    Column {
+                        Text(
+                            text = "Turn-by-Turn GPS Navigation",
+                            color = HunterColors.CrispWhite,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Search destination • Routes from your current GPS location",
+                            color = HunterColors.MutedSlate,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    // Active Navigation Banner (if currently navigating)
+                    if (isNavigating && activeDestination != null) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiElevated),
+                            shape = OneUiShapes.CardShape
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Navigation,
+                                        contentDescription = null,
+                                        tint = HunterColors.OneUiGreen,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = activeDestination!!,
+                                            color = HunterColors.CrispWhite,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        activeRoute?.let { route ->
+                                            val km = String.format(Locale.US, "%.1f km", route.totalDistanceMeters / 1000.0)
+                                            val min = "${(route.totalDurationSeconds / 60).coerceAtLeast(1)} min"
+                                            Text(
+                                                text = "$km remaining • $min",
+                                                color = HunterColors.OneUiGreen,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        navManager.stopRoute()
+                                        routingStatusText = "Navigation stopped."
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = HunterColors.RebelRed),
+                                    shape = OneUiShapes.PillShape,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Stop", fontSize = 13.sp)
+                                }
+                            }
                         }
                     }
 
+                    // Destination Search Bar
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = {
+                            searchQuery = it
+                            if (it.isBlank()) searchResults = emptyList()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = {
+                            Text("Search location, address, or landmark...", color = HunterColors.MutedSlate, fontSize = 14.sp)
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Default.Search, contentDescription = "Search", tint = HunterColors.OneUiBlue)
+                        },
+                        trailingIcon = {
+                            if (isSearching || isRoutingLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = HunterColors.OneUiBlue
+                                )
+                            } else if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = {
+                                    searchQuery = ""
+                                    searchResults = emptyList()
+                                }) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear", tint = HunterColors.MutedSlate)
+                                }
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Search
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onSearch = { onPerformSearch() }
+                        ),
+                        singleLine = true,
+                        shape = OneUiShapes.PillShape,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = HunterColors.OneUiBlue,
+                            unfocusedBorderColor = HunterColors.OneUiDivider,
+                            focusedTextColor = HunterColors.CrispWhite,
+                            unfocusedTextColor = HunterColors.CrispWhite,
+                            cursorColor = HunterColors.OneUiBlue
+                        )
+                    )
+
+                    // Action buttons: Search & Stop
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = {
-                                scope.launch {
-                                    isRoutingLoading = true
-                                    routingStatusText = "Calculating route to Airport..."
-                                    // Sample destination in Bangalore from current/center coord
-                                    val result = FreeRoutingEngine.calculateRoute(
-                                        startLat = 12.9716,
-                                        startLng = 77.5946,
-                                        destLat = 13.1986,
-                                        destLng = 77.7066
-                                    )
-                                    isRoutingLoading = false
-                                    result.onSuccess { route ->
-                                        routingStatusText = "Navigating: ${(route.totalDistanceMeters / 1000.0)} km (${route.totalDurationSeconds / 60} mins)"
-                                        navManager.startRoute(route)
-                                    }.onFailure { err ->
-                                        routingStatusText = "Failed to calculate route: ${err.message}"
-                                    }
-                                }
-                            },
-                            enabled = !isRoutingLoading,
+                            onClick = onPerformSearch,
+                            enabled = searchQuery.isNotBlank() && !isSearching && !isRoutingLoading,
                             shape = OneUiShapes.PillShape,
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue)
                         ) {
-                            Text(if (isRoutingLoading) "Routing..." else "Route to Airport (34km)")
+                            Icon(Icons.Default.NearMe, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (isSearching) "Searching..." else "Search & Route")
                         }
 
-                        OutlinedButton(
-                            onClick = {
-                                navManager.stopRoute()
-                                routingStatusText = "Route stopped."
-                            },
-                            shape = OneUiShapes.PillShape
+                        if (isNavigating) {
+                            OutlinedButton(
+                                onClick = {
+                                    navManager.stopRoute()
+                                    routingStatusText = "Navigation stopped."
+                                },
+                                shape = OneUiShapes.PillShape
+                            ) {
+                                Text("Stop")
+                            }
+                        }
+                    }
+
+                    // Quick Suggested Destination Chips
+                    val quickDestinations = listOf(
+                        "✈️ Airport" to "Kempegowda International Airport",
+                        "🏙️ City Center" to "MG Road, Bengaluru",
+                        "⛽ Petrol Pump" to "Indian Oil Petrol Pump",
+                        "☕ Cafe" to "Third Wave Coffee"
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickDestinations.forEach { (label, dest) ->
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    searchQuery = dest
+                                    onPerformSearch()
+                                },
+                                label = { Text(label, fontSize = 12.sp) },
+                                shape = OneUiShapes.PillShape
+                            )
+                        }
+                    }
+
+                    // Search Results List (if multiple found)
+                    if (searchResults.isNotEmpty()) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiElevated),
+                            shape = OneUiShapes.CardShape
                         ) {
-                            Text("Stop")
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                Text(
+                                    text = "Select Destination:",
+                                    color = HunterColors.MutedSlate,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                                searchResults.forEachIndexed { index, place ->
+                                    if (index > 0) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 8.dp),
+                                            color = HunterColors.OneUiDivider
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(OneUiShapes.PillShape)
+                                            .clickable { onNavigateToPlace(place) }
+                                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Place,
+                                            contentDescription = null,
+                                            tint = HunterColors.OneUiBlue,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = place.shortName,
+                                                color = HunterColors.CrispWhite,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = place.displayName,
+                                                color = HunterColors.MutedSlate,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Button(
+                                            onClick = { onNavigateToPlace(place) },
+                                            colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue),
+                                            shape = OneUiShapes.PillShape,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("Go", fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 

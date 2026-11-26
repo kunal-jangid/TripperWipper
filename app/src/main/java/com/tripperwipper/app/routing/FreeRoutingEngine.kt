@@ -1,23 +1,23 @@
 package com.tripperwipper.app.routing
 
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Geocoder
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import com.tripperwipper.app.protocol.NavState
 import com.tripperwipper.app.protocol.TripperIcon
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.sqrt
+import java.net.URLEncoder
+import java.util.Locale
 
 data class RoutePoint(val lat: Double, val lng: Double)
 
@@ -35,7 +35,115 @@ data class NavigationRoute(
     val steps: List<RouteStep>
 )
 
+data class GeocodedPlace(
+    val displayName: String,
+    val shortName: String,
+    val lat: Double,
+    val lng: Double
+)
+
 object FreeRoutingEngine {
+
+    /**
+     * Resolves the device's current GPS location using Google Play Services FusedLocationProviderClient.
+     * Returns null if permissions are not granted or location is unavailable.
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun getCurrentLocation(context: Context): RoutePoint? = withContext(Dispatchers.IO) {
+        runCatching {
+            val hasFine = ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+            val hasCoarse = ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+
+            if (!hasFine && !hasCoarse) return@runCatching null
+
+            val fused = LocationServices.getFusedLocationProviderClient(context)
+            val lastLoc = fused.lastLocation.await()
+            if (lastLoc != null) {
+                return@runCatching RoutePoint(lastLoc.latitude, lastLoc.longitude)
+            }
+
+            val currentLoc = fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null).await()
+            if (currentLoc != null) {
+                return@runCatching RoutePoint(currentLoc.latitude, currentLoc.longitude)
+            }
+            null
+        }.getOrNull()
+    }
+
+    /**
+     * Searches for locations matching [query] using Android's Geocoder (with OpenStreetMap Nominatim fallback).
+     * Zero API keys required.
+     */
+    suspend fun searchPlaces(query: String, context: Context? = null): Result<List<GeocodedPlace>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return@runCatching emptyList()
+
+            // 1. Try Android native Geocoder if available on device
+            if (context != null && Geocoder.isPresent()) {
+                try {
+                    @Suppress("DEPRECATION")
+                    val geocoder = Geocoder(context, Locale.getDefault())
+                    val addresses = geocoder.getFromLocationName(trimmed, 5)
+                    if (!addresses.isNullOrEmpty()) {
+                        return@runCatching addresses.map { addr ->
+                            val shortName = addr.featureName
+                                ?: addr.locality
+                                ?: addr.thoroughfare
+                                ?: trimmed
+                            val display = addr.getAddressLine(0) ?: shortName
+                            GeocodedPlace(
+                                displayName = display,
+                                shortName = shortName,
+                                lat = addr.latitude,
+                                lng = addr.longitude
+                            )
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Fall back to Nominatim web service below
+                }
+            }
+
+            // 2. Fallback: Free OpenStreetMap Nominatim geocoding API
+            val encoded = URLEncoder.encode(trimmed, "UTF-8")
+            val urlString = "https://nominatim.openstreetmap.org/search?q=$encoded&format=json&limit=5&addressdetails=1"
+            val conn = URL(urlString).openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.setRequestProperty("User-Agent", "TripperWipper-Android-App/1.0 (motorcycle cockpit)")
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+
+            val response = conn.inputStream.bufferedReader().use { it.readText() }
+            parseNominatimJson(response)
+        }
+    }
+
+    /**
+     * Parses Nominatim JSON array response into a list of [GeocodedPlace].
+     */
+    fun parseNominatimJson(jsonStr: String): List<GeocodedPlace> {
+        val array = JSONArray(jsonStr)
+        val list = mutableListOf<GeocodedPlace>()
+        for (i in 0 until array.length()) {
+            val obj = array.getJSONObject(i)
+            val displayName = obj.optString("display_name", "")
+            val name = obj.optString("name", "")
+            val short = if (name.isNotBlank()) name else displayName.split(",").firstOrNull()?.trim() ?: displayName
+            val lat = obj.optDouble("lat", 0.0)
+            val lon = obj.optDouble("lon", 0.0)
+            if (lat != 0.0 || lon != 0.0) {
+                list.add(GeocodedPlace(displayName = displayName, shortName = short, lat = lat, lng = lon))
+            }
+        }
+        return list
+    }
 
     /**
      * Queries free OpenStreetMap / OSRM public routing API (zero API key required).
@@ -45,7 +153,7 @@ object FreeRoutingEngine {
         startLng: Double,
         destLat: Double,
         destLng: Double
-    ): Result<NavigationRoute> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    ): Result<NavigationRoute> = withContext(Dispatchers.IO) {
         runCatching {
             val urlString = "https://router.project-osrm.org/route/v1/driving/$startLng,$startLat;$destLng,$destLat?overview=full&geometries=geojson&steps=true"
             val connection = URL(urlString).openConnection() as HttpURLConnection
@@ -54,57 +162,65 @@ object FreeRoutingEngine {
             connection.readTimeout = 10000
 
             val response = connection.inputStream.bufferedReader().use { it.readText() }
-            val json = JSONObject(response)
-            val routes = json.getJSONArray("routes")
-            if (routes.length() == 0) throw IllegalStateException("No route found")
-
-            val route = routes.getJSONObject(0)
-            val distance = route.getInt("distance")
-            val duration = route.getInt("duration")
-
-            val geometry = route.getJSONObject("geometry")
-            val coords = geometry.getJSONArray("coordinates")
-            val points = mutableListOf<RoutePoint>()
-            for (i in 0 until coords.length()) {
-                val coord = coords.getJSONArray(i)
-                points.add(RoutePoint(coord.getDouble(1), coord.getDouble(0)))
-            }
-
-            val legs = route.getJSONArray("legs")
-            val stepsList = mutableListOf<RouteStep>()
-            if (legs.length() > 0) {
-                val steps = legs.getJSONObject(0).getJSONArray("steps")
-                for (i in 0 until steps.length()) {
-                    val step = steps.getJSONObject(i)
-                    val stepDist = step.getInt("distance")
-                    val maneuver = step.getJSONObject("maneuver")
-                    val type = maneuver.optString("type")
-                    val modifier = maneuver.optString("modifier")
-                    val stepLoc = maneuver.getJSONArray("location")
-                    val locPoint = RoutePoint(stepLoc.getDouble(1), stepLoc.getDouble(0))
-                    val stepName = step.optString("name", "road")
-
-                    val (icon, instruction) = mapManeuver(type, modifier, stepName)
-                    stepsList.add(RouteStep(instruction, stepDist, icon, locPoint))
-                }
-            }
-
-            NavigationRoute(distance, duration, points, stepsList)
+            parseOsrmRouteJson(response)
         }
     }
 
+    /**
+     * Parses OSRM JSON response into a [NavigationRoute].
+     */
+    fun parseOsrmRouteJson(jsonStr: String): NavigationRoute {
+        val json = JSONObject(jsonStr)
+        val routes = json.getJSONArray("routes")
+        if (routes.length() == 0) throw IllegalStateException("No route found")
+
+        val route = routes.getJSONObject(0)
+        val distance = route.getInt("distance")
+        val duration = route.getInt("duration")
+
+        val geometry = route.getJSONObject("geometry")
+        val coords = geometry.getJSONArray("coordinates")
+        val points = mutableListOf<RoutePoint>()
+        for (i in 0 until coords.length()) {
+            val coord = coords.getJSONArray(i)
+            points.add(RoutePoint(coord.getDouble(1), coord.getDouble(0)))
+        }
+
+        val legs = route.getJSONArray("legs")
+        val stepsList = mutableListOf<RouteStep>()
+        if (legs.length() > 0) {
+            val steps = legs.getJSONObject(0).getJSONArray("steps")
+            for (i in 0 until steps.length()) {
+                val step = steps.getJSONObject(i)
+                val stepDist = step.getInt("distance")
+                val maneuver = step.getJSONObject("maneuver")
+                val type = maneuver.optString("type")
+                val modifier = maneuver.optString("modifier")
+                val stepLoc = maneuver.getJSONArray("location")
+                val locPoint = RoutePoint(stepLoc.getDouble(1), stepLoc.getDouble(0))
+                val stepName = step.optString("name", "road")
+
+                val (icon, instruction) = mapManeuver(type, modifier, stepName)
+                stepsList.add(RouteStep(instruction, stepDist, icon, locPoint))
+            }
+        }
+
+        return NavigationRoute(distance, duration, points, stepsList)
+    }
+
     private fun mapManeuver(type: String, modifier: String, name: String): Pair<TripperIcon, String> {
+        val cleanName = if (name.isBlank() || name == "road") "ahead" else name
         return when {
             type == "arrive" -> TripperIcon.DESTINATION to "Arrive at destination"
             type == "roundabout" -> TripperIcon.ROUNDABOUT_CW_BASE to "Enter roundabout"
-            modifier.contains("left") && modifier.contains("sharp") -> TripperIcon.SHARP_LEFT to "Sharp left onto $name"
-            modifier.contains("right") && modifier.contains("sharp") -> TripperIcon.SHARP_RIGHT to "Sharp right onto $name"
-            modifier.contains("left") && modifier.contains("slight") -> TripperIcon.SLIGHT_LEFT to "Slight left onto $name"
-            modifier.contains("right") && modifier.contains("slight") -> TripperIcon.SLIGHT_RIGHT to "Slight right onto $name"
-            modifier.contains("left") -> TripperIcon.TURN_LEFT to "Turn left onto $name"
-            modifier.contains("right") -> TripperIcon.TURN_RIGHT to "Turn right onto $name"
+            modifier.contains("left") && modifier.contains("sharp") -> TripperIcon.SHARP_LEFT to "Sharp left onto $cleanName"
+            modifier.contains("right") && modifier.contains("sharp") -> TripperIcon.SHARP_RIGHT to "Sharp right onto $cleanName"
+            modifier.contains("left") && modifier.contains("slight") -> TripperIcon.SLIGHT_LEFT to "Slight left onto $cleanName"
+            modifier.contains("right") && modifier.contains("slight") -> TripperIcon.SLIGHT_RIGHT to "Slight right onto $cleanName"
+            modifier.contains("left") -> TripperIcon.TURN_LEFT to "Turn left onto $cleanName"
+            modifier.contains("right") -> TripperIcon.TURN_RIGHT to "Turn right onto $cleanName"
             modifier.contains("u-turn") -> TripperIcon.U_TURN_CW to "Make a U-turn"
-            else -> TripperIcon.STRAIGHT to "Continue straight on $name"
+            else -> TripperIcon.STRAIGHT to "Continue straight on $cleanName"
         }
     }
 }

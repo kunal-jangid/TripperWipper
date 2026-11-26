@@ -1,5 +1,6 @@
 package com.tripperwipper.app.routing
 
+import com.tripperwipper.app.protocol.TripperIcon
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -64,19 +65,58 @@ class FreeRoutingEngineTest {
             }
         """.trimIndent()
 
-        val json = org.json.JSONObject(mockJson)
-        val routeObj = json.getJSONArray("routes").getJSONObject(0)
-        val distance = routeObj.getInt("distance")
-        val duration = routeObj.getInt("duration")
-        val legs = routeObj.getJSONArray("legs").getJSONObject(0)
-        val steps = legs.getJSONArray("steps")
+        val route = FreeRoutingEngine.parseOsrmRouteJson(mockJson)
 
-        assertEquals(1150, distance)
-        assertEquals(135, duration)
-        assertEquals(3, steps.length())
+        assertEquals(1150, route.totalDistanceMeters)
+        assertEquals(135, route.totalDurationSeconds)
+        assertEquals(3, route.steps.size)
+        assertEquals(3, route.polyline.size)
 
-        val step1 = steps.getJSONObject(0)
-        assertEquals("MG Road", step1.getString("name"))
-        assertEquals("right", step1.getJSONObject("maneuver").getString("modifier"))
+        val step1 = route.steps[0]
+        assertEquals(TripperIcon.TURN_RIGHT, step1.icon)
+        assertTrue(step1.instruction.contains("MG Road"))
+        assertEquals(350, step1.distanceMeters)
+
+        val step2 = route.steps[1]
+        assertEquals(TripperIcon.TURN_LEFT, step2.icon)
+        assertTrue(step2.instruction.contains("Brigade Road"))
+
+        val step3 = route.steps[2]
+        assertEquals(TripperIcon.DESTINATION, step3.icon)
+    }
+
+    @Test
+    fun `parses Nominatim geocoding json into geocoded places`() {
+        val mockNominatim = """
+            [
+              {
+                "place_id": 123456,
+                "lat": "13.1986",
+                "lon": "77.7066",
+                "display_name": "Kempegowda International Airport, Devanahalli, Bengaluru, Karnataka, India",
+                "name": "Kempegowda International Airport"
+              },
+              {
+                "place_id": 654321,
+                "lat": "12.9716",
+                "lon": "77.5946",
+                "display_name": "MG Road, Bengaluru, Karnataka, India",
+                "name": "MG Road"
+              }
+            ]
+        """.trimIndent()
+
+        val places = FreeRoutingEngine.parseNominatimJson(mockNominatim)
+        assertEquals(2, places.size)
+
+        val p1 = places[0]
+        assertEquals("Kempegowda International Airport", p1.shortName)
+        assertEquals(13.1986, p1.lat, 0.0001)
+        assertEquals(77.7066, p1.lng, 0.0001)
+
+        val p2 = places[1]
+        assertEquals("MG Road", p2.shortName)
+        assertEquals(12.9716, p2.lat, 0.0001)
+        assertEquals(77.5946, p2.lng, 0.0001)
     }
 }
