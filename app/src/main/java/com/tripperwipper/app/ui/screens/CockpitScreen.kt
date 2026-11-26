@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,16 +48,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tripperwipper.app.BuildConfig
 import com.tripperwipper.app.protocol.NavState
 import com.tripperwipper.app.protocol.TrafficHandedness
 import com.tripperwipper.app.protocol.TripperIcon
 import com.tripperwipper.app.protocol.VirtualPodState
+import com.tripperwipper.app.routing.FreeRoutingEngine
+import com.tripperwipper.app.routing.InAppNavigationManager
+import com.tripperwipper.app.routing.NavigationRoute
 import com.tripperwipper.app.scraper.UnmatchedManeuverEntry
 import com.tripperwipper.app.service.BleConnectionPhase
 import com.tripperwipper.app.service.LiveTelemetryState
 import com.tripperwipper.app.ui.components.VirtualTripperPodCanvas
 import com.tripperwipper.app.ui.theme.HunterColors
 import com.tripperwipper.app.ui.theme.OneUiShapes
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -76,10 +82,16 @@ fun CockpitScreen(
     onEndRideNow: () -> Unit,
     onToggleSimulatedRide: (Boolean) -> Unit
 ) {
+    val isStandalone = BuildConfig.IS_STANDALONE
     var showPinDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
 
-    if (showPinDialog || blePhase == BleConnectionPhase.PIN_REQUIRED) {
+    val scope = rememberCoroutineScope()
+    val navManager = remember { InAppNavigationManager(scope) }
+    var isRoutingLoading by remember { mutableStateOf(false) }
+    var routingStatusText by remember { mutableStateOf<String?>(null) }
+
+    if (!isStandalone && (showPinDialog || blePhase == BleConnectionPhase.PIN_REQUIRED)) {
         AlertDialog(
             onDismissRequest = { showPinDialog = false },
             containerColor = HunterColors.OneUiSurface,
@@ -150,86 +162,172 @@ fun CockpitScreen(
                 fontWeight = FontWeight.ExtraBold
             )
             Text(
-                text = "Royal Enfield Tripper Pod Companion",
+                text = if (isStandalone) "Motorcycle Cockpit & Navigation (Standalone)" else "Royal Enfield Tripper Pod Companion",
                 color = HunterColors.MutedSlate,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
         }
 
-        // One UI 9 Connection Card (Stacked layout so text & button never crunch)
-        val isConnected = blePhase == BleConnectionPhase.CONNECTED_CLOCK ||
-            blePhase == BleConnectionPhase.CONNECTED_COMPASS ||
-            blePhase == BleConnectionPhase.CONNECTED_NAVIGATING
+        // Connection Card (Full flavor) or Free Navigation Card (Standalone flavor)
+        if (!isStandalone) {
+            val isConnected = blePhase == BleConnectionPhase.CONNECTED_CLOCK ||
+                blePhase == BleConnectionPhase.CONNECTED_COMPASS ||
+                blePhase == BleConnectionPhase.CONNECTED_NAVIGATING
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
-            shape = OneUiShapes.CardShape
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
+                shape = OneUiShapes.CardShape
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    isConnected -> HunterColors.OneUiGreen
-                                    blePhase == BleConnectionPhase.SCANNING ||
-                                        blePhase == BleConnectionPhase.CONNECTING -> HunterColors.InstrumentAmber
-                                    else -> HunterColors.MutedSlate
-                                }
-                            )
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Tripper Pod (RE_DISP)",
-                            color = HunterColors.MutedSlate,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isConnected -> HunterColors.OneUiGreen
+                                        blePhase == BleConnectionPhase.SCANNING ||
+                                            blePhase == BleConnectionPhase.CONNECTING -> HunterColors.InstrumentAmber
+                                        else -> HunterColors.MutedSlate
+                                    }
+                                )
                         )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tripper Pod (RE_DISP)",
+                                color = HunterColors.MutedSlate,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = blePhase.label,
+                                color = HunterColors.CrispWhite,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = onScanAndConnectClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        shape = OneUiShapes.PillShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue)
+                    ) {
                         Text(
-                            text = blePhase.label,
-                            color = HunterColors.CrispWhite,
-                            fontSize = 17.sp,
+                            text = if (isConnected) "Reconnect RE_DISP" else "Scan & Connect RE_DISP",
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 1
+                        )
+                    }
+
+                    if (telemetry.isInGracePeriod) {
+                        Text(
+                            text = "Disconnect grace period active: ride stays open for ${telemetry.graceSecondsRemaining}s",
+                            color = HunterColors.InstrumentAmber,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
-
-                Button(
-                    onClick = onScanAndConnectClick,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                    shape = OneUiShapes.PillShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue)
+            }
+        } else {
+            // Standalone in-app navigation card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
+                shape = OneUiShapes.CardShape
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = if (isConnected) "Reconnect RE_DISP" else "Scan & Connect RE_DISP",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Free Turn-by-Turn Routing",
+                                color = HunterColors.CrispWhite,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Zero API key • Key-free OpenStreetMap / OSRM",
+                                color = HunterColors.MutedSlate,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
 
-                if (telemetry.isInGracePeriod) {
-                    Text(
-                        text = "Disconnect grace period active: ride stays open for ${telemetry.graceSecondsRemaining}s",
-                        color = HunterColors.InstrumentAmber,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    isRoutingLoading = true
+                                    routingStatusText = "Calculating route to Airport..."
+                                    // Sample destination in Bangalore from current/center coord
+                                    val result = FreeRoutingEngine.calculateRoute(
+                                        startLat = 12.9716,
+                                        startLng = 77.5946,
+                                        destLat = 13.1986,
+                                        destLng = 77.7066
+                                    )
+                                    isRoutingLoading = false
+                                    result.onSuccess { route ->
+                                        routingStatusText = "Navigating: ${(route.totalDistanceMeters / 1000.0)} km (${route.totalDurationSeconds / 60} mins)"
+                                        navManager.startRoute(route)
+                                    }.onFailure { err ->
+                                        routingStatusText = "Failed to calculate route: ${err.message}"
+                                    }
+                                }
+                            },
+                            enabled = !isRoutingLoading,
+                            shape = OneUiShapes.PillShape,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue)
+                        ) {
+                            Text(if (isRoutingLoading) "Routing..." else "Route to Airport (34km)")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                navManager.stopRoute()
+                                routingStatusText = "Route stopped."
+                            },
+                            shape = OneUiShapes.PillShape
+                        ) {
+                            Text("Stop")
+                        }
+                    }
+
+                    if (routingStatusText != null) {
+                        Text(
+                            text = routingStatusText!!,
+                            color = HunterColors.InstrumentAmber,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             }
         }
@@ -247,7 +345,7 @@ fun CockpitScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Live Tripper Pod Mirror",
+                    text = if (isStandalone) "Motorcycle Gauge Mirror" else "Live Tripper Pod Mirror",
                     color = HunterColors.MutedSlate,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
@@ -431,7 +529,7 @@ fun CockpitScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Test Google Maps scraping & 20-byte packets without the bike",
+                            text = if (isStandalone) "Test maneuvers & 20-byte packets locally" else "Test Google Maps scraping & 20-byte packets without the bike",
                             color = HunterColors.MutedSlate,
                             fontSize = 12.sp
                         )
@@ -555,7 +653,7 @@ fun CockpitScreen(
                             )
                         }
 
-                        if (unmatchedLog.isNotEmpty()) {
+                        if (!isStandalone && unmatchedLog.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
                                 text = "UNMATCHED NOTIFICATION LOG (${unmatchedLog.size})",

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tripperwipper.app.BuildConfig
 import com.tripperwipper.app.data.PairingPrefs
 import com.tripperwipper.app.protocol.BottomLineMode
 import com.tripperwipper.app.protocol.DayNightMode
@@ -56,6 +57,8 @@ fun SettingsScreen(
     onUpdateDisplayPrefs: (TripperDisplayPrefs) -> Unit,
     onResetPairing: () -> Unit
 ) {
+    val isStandalone = BuildConfig.IS_STANDALONE
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -72,14 +75,14 @@ fun SettingsScreen(
                 fontWeight = FontWeight.ExtraBold
             )
             Text(
-                text = "System Permissions & Tripper Pod Preferences",
+                text = if (isStandalone) "Permissions & Display Preferences" else "System Permissions & Tripper Pod Preferences",
                 color = HunterColors.MutedSlate,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
         }
 
-        // System Auto-Wake & Permissions Card
+        // System Permissions Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
@@ -90,54 +93,58 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
-                    text = "Auto-Wake & System Permissions",
+                    text = "System Permissions",
                     color = HunterColors.CrispWhite,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp
                 )
 
                 ChecklistRow(
-                    title = "1. BLE & Location Permissions",
+                    title = if (isStandalone) "1. Location Permissions" else "1. BLE & Location Permissions",
                     subtitle = if (arePermissionsGranted) {
-                        "Granted • Ready for RE_DISP & 1.5s GPS telemetry"
+                        "Granted • Ready for GPS telemetry & speed logging"
                     } else {
-                        "Required for RE_DISP GATT and 1.5s ride telemetry"
+                        "Required for 1.5s ride telemetry and GPS tracking"
                     },
                     actionLabel = if (arePermissionsGranted) "Granted" else "Grant",
                     isConfigured = arePermissionsGranted,
                     onClick = onRequestPermissions
                 )
+
+                if (!isStandalone) {
+                    HorizontalDivider(color = HunterColors.OneUiDivider)
+                    ChecklistRow(
+                        title = "2. Companion Device (RE_DISP)",
+                        subtitle = if (pairingPrefs.isPaired) {
+                            "Paired (${pairingPrefs.pairedMacAddress ?: "RE_DISP"})"
+                        } else {
+                            "Associate RE_DISP for 30s ignition auto-wake"
+                        },
+                        actionLabel = if (pairingPrefs.isPaired) "Re-pair" else "Associate",
+                        isConfigured = pairingPrefs.isPaired,
+                        onClick = onAssociateCompanionDevice
+                    )
+                    HorizontalDivider(color = HunterColors.OneUiDivider)
+                    ChecklistRow(
+                        title = "3. Google Maps Notification Access",
+                        subtitle = if (isNotificationListenerEnabled) {
+                            "Active • Reading Google Maps directions"
+                        } else {
+                            "Enable TripperWipper Maps Bridge"
+                        },
+                        actionLabel = if (isNotificationListenerEnabled) "Active" else "Enable",
+                        isConfigured = isNotificationListenerEnabled,
+                        onClick = onOpenNotificationListenerSettings
+                    )
+                }
+
                 HorizontalDivider(color = HunterColors.OneUiDivider)
                 ChecklistRow(
-                    title = "2. Companion Device (RE_DISP)",
-                    subtitle = if (pairingPrefs.isPaired) {
-                        "Paired (${pairingPrefs.pairedMacAddress ?: "RE_DISP"})"
-                    } else {
-                        "Associate RE_DISP for 30s ignition auto-wake"
-                    },
-                    actionLabel = if (pairingPrefs.isPaired) "Re-pair" else "Associate",
-                    isConfigured = pairingPrefs.isPaired,
-                    onClick = onAssociateCompanionDevice
-                )
-                HorizontalDivider(color = HunterColors.OneUiDivider)
-                ChecklistRow(
-                    title = "3. Google Maps Notification Access",
-                    subtitle = if (isNotificationListenerEnabled) {
-                        "Active • Reading Google Maps directions"
-                    } else {
-                        "Enable TripperWipper Maps Bridge"
-                    },
-                    actionLabel = if (isNotificationListenerEnabled) "Active" else "Enable",
-                    isConfigured = isNotificationListenerEnabled,
-                    onClick = onOpenNotificationListenerSettings
-                )
-                HorizontalDivider(color = HunterColors.OneUiDivider)
-                ChecklistRow(
-                    title = "4. Unrestricted Battery",
+                    title = if (isStandalone) "2. Unrestricted Battery" else "4. Unrestricted Battery",
                     subtitle = if (isBatteryUnrestricted) {
-                        "Unrestricted (2s BLE watchdog protected)"
+                        "Unrestricted • Background GPS protected"
                     } else {
-                        "Prevent One UI Freecess from pausing BLE"
+                        "Prevent OS from pausing GPS during background rides"
                     },
                     actionLabel = if (isBatteryUnrestricted) "Active" else "Exempt",
                     isConfigured = isBatteryUnrestricted,
@@ -146,7 +153,7 @@ fun SettingsScreen(
             }
         }
 
-        // Tripper Pod Preferences Card
+        // Display Preferences Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
@@ -157,14 +164,14 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
-                    text = "Tripper Pod Display Preferences",
+                    text = if (isStandalone) "Gauge Display Preferences" else "Tripper Pod Display Preferences",
                     color = HunterColors.CrispWhite,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp
                 )
 
                 Text(
-                    text = "Idle Screen (When Google Maps is not navigating)",
+                    text = "Idle Screen Mode",
                     color = HunterColors.MutedSlate,
                     fontSize = 12.sp
                 )
@@ -187,7 +194,7 @@ fun SettingsScreen(
                 }
 
                 Text(
-                    text = "Bottom Line Metric ([11..13])",
+                    text = "Bottom Line Metric",
                     color = HunterColors.MutedSlate,
                     fontSize = 12.sp
                 )
@@ -275,7 +282,7 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Use 24-Hour Time Format on Pod",
+                        text = "Use 24-Hour Time Format",
                         color = HunterColors.CrispWhite,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
@@ -289,21 +296,23 @@ fun SettingsScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(2.dp))
-                OutlinedButton(
-                    onClick = onResetPairing,
-                    shape = OneUiShapes.PillShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                ) {
-                    Text(
-                        text = "Forget RE_DISP & Force New PIN (21 01)",
-                        color = HunterColors.RebelRed,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                if (!isStandalone) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    OutlinedButton(
+                        onClick = onResetPairing,
+                        shape = OneUiShapes.PillShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = "Forget RE_DISP & Force New PIN (21 01)",
+                            color = HunterColors.RebelRed,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

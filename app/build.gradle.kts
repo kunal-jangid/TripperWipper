@@ -34,6 +34,20 @@ android {
         versionName = resolvedVersionName
     }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("standalone") {
+            dimension = "distribution"
+            buildConfigField("Boolean", "IS_STANDALONE", "true")
+            buildConfigField("String", "FLAVOR_NAME", "\"standalone\"")
+        }
+        create("full") {
+            dimension = "distribution"
+            buildConfigField("Boolean", "IS_STANDALONE", "false")
+            buildConfigField("String", "FLAVOR_NAME", "\"full\"")
+        }
+    }
+
     signingConfigs {
         create("release") {
             val ksPath = System.getenv("KEYSTORE_PATH") ?: keystoreProps.getProperty("storeFile")
@@ -113,4 +127,5 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation("org.json:json:20240303")
 }

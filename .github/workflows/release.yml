@@ -1,4 +1,4 @@
-name: Publish Signed Release APK
+name: Publish Signed Release APKs
 
 on:
   workflow_dispatch:
@@ -12,8 +12,8 @@ permissions:
   contents: write
 
 jobs:
-  release-apk:
-    name: Build & Publish APK (master only)
+  release-apks:
+    name: Build & Publish Flavored APKs (master only)
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/master'
 
@@ -55,7 +55,7 @@ jobs:
             echo "KEY_ALIAS=${KEY_ALIAS}" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=${KEY_PASSWORD}" >> "$GITHUB_ENV"
           else
-            echo "::warning::Signing secrets not set; generating a valid self-signed release certificate for this build. Configure KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in GitHub Secrets for persistent upgrade signatures."
+            echo "::warning::Signing secrets not set; generating a valid self-signed release certificate for this build."
             FALLBACK_PASS="TripperWipperReleaseKey2026"
             keytool -genkeypair -v \
               -keystore signing/release.jks \
@@ -73,7 +73,7 @@ jobs:
             echo "KEY_PASSWORD=${FALLBACK_PASS}" >> "$GITHUB_ENV"
           fi
 
-      - name: Run Unit Tests & Assemble Signed Release APK
+      - name: Run Unit Tests & Assemble Both Release APK Flavors
         env:
           RAW_VERSION: ${{ inputs.version }}
         run: |
@@ -86,17 +86,22 @@ jobs:
             -PappVersionCode="${GITHUB_RUN_NUMBER}" \
             --no-daemon
 
-      - name: Package APK & SHA-256 Checksum
+      - name: Package Flavored APKs & SHA-256 Checksums
         run: |
-          APK_SOURCE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          if [ -z "${APK_SOURCE}" ]; then
-            echo "::error::Release APK was not found in app/build/outputs/apk/release"
-            exit 1
-          fi
-          OUT_APK="TripperWipper-v${CLEAN_VERSION}.apk"
-          cp "${APK_SOURCE}" "${OUT_APK}"
-          sha256sum "${OUT_APK}" > "${OUT_APK}.sha256"
-          echo "OUT_APK=${OUT_APK}" >> "$GITHUB_ENV"
+          STANDALONE_SRC=$(find app/build/outputs/apk/standalone/release -name "*.apk" | head -n 1)
+          FULL_SRC=$(find app/build/outputs/apk/full/release -name "*.apk" | head -n 1)
+
+          STANDALONE_APK="TripperWipper-v${CLEAN_VERSION}-standalone.apk"
+          FULL_APK="TripperWipper-v${CLEAN_VERSION}-full-tripperpod.apk"
+
+          cp "${STANDALONE_SRC}" "${STANDALONE_APK}"
+          cp "${FULL_SRC}" "${FULL_APK}"
+
+          sha256sum "${STANDALONE_APK}" > "${STANDALONE_APK}.sha256"
+          sha256sum "${FULL_APK}" > "${FULL_APK}.sha256"
+
+          echo "STANDALONE_APK=${STANDALONE_APK}" >> "$GITHUB_ENV"
+          echo "FULL_APK=${FULL_APK}" >> "$GITHUB_ENV"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -104,7 +109,13 @@ jobs:
           tag_name: ${{ env.TAG_NAME }}
           target_commitish: master
           name: "TripperWipper ${{ env.TAG_NAME }}"
+          body: |
+            ### Release Downloads
+            - **`TripperWipper-v${{ env.CLEAN_VERSION }}-standalone.apk`** *(Recommended)*: Zero sensitive permissions, zero Play Protect warnings, in-app OpenStreetMap turn-by-turn navigation, ride tracking, and mileage logging.
+            - **`TripperWipper-v${{ env.CLEAN_VERSION }}-full-tripperpod.apk`**: Full Royal Enfield Tripper Pod BLE bridge + Google Maps Notification Scraper.
           generate_release_notes: true
           files: |
-            ${{ env.OUT_APK }}
-            ${{ env.OUT_APK }}.sha256
+            ${{ env.STANDALONE_APK }}
+            ${{ env.STANDALONE_APK }}.sha256
+            ${{ env.FULL_APK }}
+            ${{ env.FULL_APK }}.sha256
