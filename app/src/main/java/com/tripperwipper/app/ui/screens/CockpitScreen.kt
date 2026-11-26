@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.NearMe
 import androidx.compose.material.icons.filled.Place
@@ -77,15 +78,23 @@ import com.tripperwipper.app.routing.FreeRoutingEngine
 import com.tripperwipper.app.routing.GeocodedPlace
 import com.tripperwipper.app.routing.InAppNavigationManager
 import com.tripperwipper.app.routing.NavigationRoute
+import com.tripperwipper.app.routing.RoutePoint
 import com.tripperwipper.app.scraper.UnmatchedManeuverEntry
 import com.tripperwipper.app.service.BleConnectionPhase
 import com.tripperwipper.app.service.LiveTelemetryState
+import com.tripperwipper.app.ui.components.LiveNavigationMapView
 import com.tripperwipper.app.ui.components.VirtualTripperPodCanvas
 import com.tripperwipper.app.ui.theme.HunterColors
 import com.tripperwipper.app.ui.theme.OneUiShapes
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+
+enum class CockpitViewMode(val label: String) {
+    BOTH("Dial & Map"),
+    MAP("Map Only"),
+    DIAL("Dial Only")
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -124,6 +133,13 @@ fun CockpitScreen(
     val activeDestination by navManager.activeDestinationName.collectAsState()
     val activeRoute by navManager.activeRoute.collectAsState()
 
+    var cockpitViewMode by remember { mutableStateOf(CockpitViewMode.BOTH) }
+    var userLocation by remember { mutableStateOf<RoutePoint?>(null) }
+
+    LaunchedEffect(Unit) {
+        userLocation = FreeRoutingEngine.getCurrentLocation(context)
+    }
+
     // Auto-polling search suggestions after 2 seconds of no character change
     LaunchedEffect(searchQuery) {
         val query = searchQuery.trim()
@@ -155,6 +171,7 @@ fun CockpitScreen(
             isRoutingLoading = true
             routingStatusText = "Acquiring current GPS location..."
             val currentLoc = FreeRoutingEngine.getCurrentLocation(context)
+            userLocation = currentLoc
             val startLat = currentLoc?.lat ?: 12.9716
             val startLng = currentLoc?.lng ?: 77.5946
             val locSource = if (currentLoc != null) "Current GPS position" else "Default city location"
@@ -631,26 +648,94 @@ fun CockpitScreen(
             }
         }
 
-        // Virtual Tripper Pod Preview Card
-        Card(
+        // Cockpit View Mode Selector: Dial & Map, Map Only, Dial Only
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
-            shape = OneUiShapes.CardShape
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = if (isStandalone) "Motorcycle Gauge Mirror" else "Live Tripper Pod Mirror",
-                    color = HunterColors.MutedSlate,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
+            CockpitViewMode.values().forEach { mode ->
+                FilterChip(
+                    selected = cockpitViewMode == mode,
+                    onClick = { cockpitViewMode = mode },
+                    label = { Text(mode.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                    shape = OneUiShapes.PillShape
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                VirtualTripperPodCanvas(podState = podState)
+            }
+        }
+
+        // Virtual Tripper Pod Preview Card (Shown in BOTH or DIAL modes)
+        if (cockpitViewMode == CockpitViewMode.BOTH || cockpitViewMode == CockpitViewMode.DIAL) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
+                shape = OneUiShapes.CardShape
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = if (isStandalone) "Motorcycle Gauge Mirror" else "Live Tripper Pod Mirror",
+                        color = HunterColors.MutedSlate,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    VirtualTripperPodCanvas(podState = podState)
+                }
+            }
+        }
+
+        // Live Vector Navigation Map Card (Shown in BOTH or MAP modes)
+        if (cockpitViewMode == CockpitViewMode.BOTH || cockpitViewMode == CockpitViewMode.MAP) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
+                shape = OneUiShapes.CardShape
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Map,
+                                contentDescription = null,
+                                tint = HunterColors.OneUiBlue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isNavigating) "Live Route Navigation Map" else "Live Navigation Map",
+                                color = HunterColors.CrispWhite,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = if (isNavigating) "Turn-by-Turn GPS" else "OpenFreeMap Vector Tiles",
+                            color = HunterColors.MutedSlate,
+                            fontSize = 11.sp
+                        )
+                    }
+
+                    LiveNavigationMapView(
+                        currentLat = userLocation?.lat ?: activeRoute?.polyline?.firstOrNull()?.lat,
+                        currentLng = userLocation?.lng ?: activeRoute?.polyline?.firstOrNull()?.lng,
+                        route = activeRoute,
+                        destinationName = activeDestination,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(if (cockpitViewMode == CockpitViewMode.MAP) 380.dp else 260.dp)
+                    )
+                }
             }
         }
 
