@@ -81,7 +81,7 @@ jobs:
           echo "CLEAN_VERSION=${CLEAN_VERSION}" >> "$GITHUB_ENV"
           echo "TAG_NAME=v${CLEAN_VERSION}" >> "$GITHUB_ENV"
           chmod +x ./gradlew
-          ./gradlew testReleaseUnitTest assembleRelease \
+          ./gradlew testStandaloneReleaseUnitTest testFullReleaseUnitTest assembleStandaloneRelease assembleFullRelease \
             -PappVersionName="${CLEAN_VERSION}" \
             -PappVersionCode="${GITHUB_RUN_NUMBER}" \
             --no-daemon
