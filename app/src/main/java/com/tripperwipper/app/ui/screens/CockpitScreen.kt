@@ -310,8 +310,16 @@ fun CockpitScreen(
         }
 
         // 1. Tripper Pod Display Section (Top)
+        val isStandby = blePhase == BleConnectionPhase.DISCONNECTED
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(OneUiShapes.CardShape)
+                .then(
+                    if (isStandby && !isStandalone) {
+                        Modifier.clickable(onClick = onScanAndConnectClick)
+                    } else Modifier
+                ),
             colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
             shape = OneUiShapes.CardShape
         ) {
@@ -321,14 +329,49 @@ fun CockpitScreen(
                     .padding(18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = if (isStandalone) "Motorcycle Gauge Mirror" else "Live Tripper Pod Mirror",
-                    color = HunterColors.MutedSlate,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isStandalone) "Motorcycle Gauge Mirror" else "Live Tripper Pod Mirror",
+                        color = HunterColors.MutedSlate,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (isStandby && !isStandalone) {
+                        Box(
+                            modifier = Modifier
+                                .clip(OneUiShapes.PillShape)
+                                .background(HunterColors.OneUiBlue.copy(alpha = 0.15f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "Tap Pod to Connect",
+                                color = HunterColors.OneUiBlue,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(12.dp))
-                VirtualTripperPodCanvas(podState = podState)
+                VirtualTripperPodCanvas(
+                    podState = podState,
+                    modifier = if (isStandby && !isStandalone) {
+                        Modifier.clickable(onClick = onScanAndConnectClick)
+                    } else Modifier
+                )
+                if (isStandby && !isStandalone) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Standby • Tap to scan & connect RE_DISP",
+                        color = HunterColors.MutedSlate,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
 
