@@ -150,8 +150,13 @@ fun CockpitScreen(
         // Debounce: wait 2000ms after user stops typing
         delay(2000L)
         isSearching = true
-        routingStatusText = "Finding options for \"$query\"..."
-        val result = FreeRoutingEngine.searchPlaces(query, context)
+        routingStatusText = "Finding options near you for \"$query\"..."
+        val result = FreeRoutingEngine.searchPlaces(
+            query = query,
+            context = context,
+            userLat = userLocation?.lat,
+            userLng = userLocation?.lng
+        )
         isSearching = false
         result.onSuccess { places ->
             searchResults = places
@@ -202,8 +207,13 @@ fun CockpitScreen(
         if (query.isNotEmpty()) {
             scope.launch {
                 isSearching = true
-                routingStatusText = "Searching for \"$query\"..."
-                val result = FreeRoutingEngine.searchPlaces(query, context)
+                routingStatusText = "Searching near your location for \"$query\"..."
+                val result = FreeRoutingEngine.searchPlaces(
+                    query = query,
+                    context = context,
+                    userLat = userLocation?.lat,
+                    userLng = userLocation?.lng
+                )
                 isSearching = false
                 result.onSuccess { places ->
                     searchResults = places
@@ -640,14 +650,38 @@ fun CockpitScreen(
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = place.shortName,
-                                            color = HunterColors.CrispWhite,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = place.shortName,
+                                                color = HunterColors.CrispWhite,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            place.formattedDistance()?.let { distStr ->
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(OneUiShapes.PillShape)
+                                                        .background(HunterColors.OneUiBlue.copy(alpha = 0.15f))
+                                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = distStr,
+                                                        color = HunterColors.OneUiBlue,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = place.displayName,
                                             color = HunterColors.MutedSlate,

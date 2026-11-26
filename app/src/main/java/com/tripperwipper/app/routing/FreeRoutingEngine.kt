@@ -40,8 +40,18 @@ data class GeocodedPlace(
     val displayName: String,
     val shortName: String,
     val lat: Double,
-    val lng: Double
-)
+    val lng: Double,
+    val distanceMeters: Int? = null
+) {
+    fun formattedDistance(): String? {
+        val dist = distanceMeters ?: return null
+        return if (dist < 1000) {
+            "${dist} m away"
+        } else {
+            String.format(Locale.US, "%.1f km away", dist / 1000.0)
+        }
+    }
+}
 
 object FreeRoutingEngine {
 
@@ -78,22 +88,55 @@ object FreeRoutingEngine {
     }
 
     /**
+     * Calculates distance between two coordinates in meters using the Haversine formula.
+     */
+    fun calculateDistanceMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Int {
+        val r = 6371000.0 // Earth radius in meters
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLng = Math.toRadians(lng2 - lng1)
+        val a = kotlin.math.sin(dLat / 2) * kotlin.math.sin(dLat / 2) +
+                kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) *
+                kotlin.math.sin(dLng / 2) * kotlin.math.sin(dLng / 2)
+        val c = 2 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
+        return (r * c).roundToInt()
+    }
+
+    /**
      * Searches for locations matching [query] using Android's Geocoder (with OpenStreetMap Nominatim fallback).
+     * When [userLat] and [userLng] are provided, search is prioritized around user's proximity
+     * and results are tagged with distance and sorted by closest distance.
      * Zero API keys required.
      */
-    suspend fun searchPlaces(query: String, context: Context? = null): Result<List<GeocodedPlace>> = withContext(Dispatchers.IO) {
+    suspend fun searchPlaces(
+        query: String,
+        context: Context? = null,
+        userLat: Double? = null,
+        userLng: Double? = null
+    ): Result<List<GeocodedPlace>> = withContext(Dispatchers.IO) {
         runCatching {
             val trimmed = query.trim()
             if (trimmed.isEmpty()) return@runCatching emptyList()
+
+            var candidates: List<GeocodedPlace>? = null
 
             // 1. Try Android native Geocoder if available on device
             if (context != null && Geocoder.isPresent()) {
                 try {
                     @Suppress("DEPRECATION")
                     val geocoder = Geocoder(context, Locale.getDefault())
-                    val addresses = geocoder.getFromLocationName(trimmed, 5)
+                    val addresses = if (userLat != null && userLng != null) {
+                        val delta = 0.5 // ~55 km radius around user
+                        val lowerLat = (userLat - delta).coerceAtLeast(-90.0)
+                        val lowerLng = (userLng - delta).coerceAtLeast(-180.0)
+                        val upperLat = (userLat + delta).coerceAtMost(90.0)
+                        val upperLng = (userLng + delta).coerceAtMost(180.0)
+                        geocoder.getFromLocationName(trimmed, 8, lowerLat, lowerLng, upperLat, upperLng)
+                    } else {
+                        geocoder.getFromLocationName(trimmed, 8)
+                    }
+
                     if (!addresses.isNullOrEmpty()) {
-                        return@runCatching addresses.map { addr ->
+                        candidates = addresses.map { addr ->
                             val shortName = addr.featureName
                                 ?: addr.locality
                                 ?: addr.thoroughfare
@@ -112,17 +155,37 @@ object FreeRoutingEngine {
                 }
             }
 
-            // 2. Fallback: Free OpenStreetMap Nominatim geocoding API
-            val encoded = URLEncoder.encode(trimmed, "UTF-8")
-            val urlString = "https://nominatim.openstreetmap.org/search?q=$encoded&format=json&limit=5&addressdetails=1"
-            val conn = URL(urlString).openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("User-Agent", "TripperWipper-Android-App/1.0 (motorcycle cockpit)")
-            conn.connectTimeout = 8000
-            conn.readTimeout = 8000
+            // 2. Fallback: Free OpenStreetMap Nominatim geocoding API with viewbox proximity bias
+            if (candidates.isNullOrEmpty()) {
+                val encoded = URLEncoder.encode(trimmed, "UTF-8")
+                val viewboxParam = if (userLat != null && userLng != null) {
+                    val minLon = userLng - 0.75
+                    val maxLon = userLng + 0.75
+                    val minLat = userLat - 0.75
+                    val maxLat = userLat + 0.75
+                    "&viewbox=$minLon,$maxLat,$maxLon,$minLat&bounded=0"
+                } else ""
 
-            val response = conn.inputStream.bufferedReader().use { it.readText() }
-            parseNominatimJson(response)
+                val urlString = "https://nominatim.openstreetmap.org/search?q=$encoded&format=json&limit=8&addressdetails=1$viewboxParam"
+                val conn = URL(urlString).openConnection() as HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("User-Agent", "TripperWipper-Android-App/1.0 (motorcycle cockpit)")
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+
+                val response = conn.inputStream.bufferedReader().use { it.readText() }
+                candidates = parseNominatimJson(response)
+            }
+
+            val list = candidates ?: emptyList()
+            if (userLat != null && userLng != null) {
+                list.map { place ->
+                    val dist = calculateDistanceMeters(userLat, userLng, place.lat, place.lng)
+                    place.copy(distanceMeters = dist)
+                }.sortedBy { it.distanceMeters ?: Int.MAX_VALUE }
+            } else {
+                list
+            }
         }
     }
 

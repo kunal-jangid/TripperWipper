@@ -54,6 +54,7 @@ class TripperBleManager(
 
     private var watchdogJob: Job? = null
     private var scanJob: Job? = null
+    private var autoReconnectJob: Job? = null
     private var routeStartedUntilMs: Long = 0L
     private var lastCompassSectorByte: Byte? = null
     private var wasNavigating: Boolean = false
@@ -135,6 +136,7 @@ class TripperBleManager(
 
     fun disconnectAndClose() {
         isIntentionalClockReset = false
+        stopAutoReconnectPolling()
         watchdogJob?.cancel()
         scanJob?.cancel()
         writeQueue.clear()
@@ -210,6 +212,7 @@ class TripperBleManager(
                     } else {
                         SessionStateBus.updateBlePhase(BleConnectionPhase.DISCONNECTED)
                         onUnexpectedDisconnect()
+                        startAutoReconnectPolling()
                     }
                 }
             }
@@ -243,12 +246,14 @@ class TripperBleManager(
     }
 
     private suspend fun runShowPinHandshake() {
+        stopAutoReconnectPolling()
         SessionStateBus.updateBlePhase(BleConnectionPhase.PIN_REQUIRED)
         writeQueue.enqueue(TripperPacketAssembler.handshakeShowPin())
         startWatchdogLoop()
     }
 
     private suspend fun runResumeHandshake() {
+        stopAutoReconnectPolling()
         val prefs = SessionStateBus.displayPrefs.value
         val now = LocalTime.now()
         writeQueue.enqueue(TripperPacketAssembler.handshakeResume())
@@ -263,6 +268,74 @@ class TripperBleManager(
         transitionToConnectedIdle()
         startWatchdogLoop()
         onHandshakeConnected()
+    }
+
+    fun startAutoReconnectPolling() {
+        if (autoReconnectJob?.isActive == true) return
+        autoReconnectJob = scope.launch {
+            while (isActive) {
+                // Poll every 6 seconds to reconnect to RE_DISP after unexpected drop (e.g. ignition off at red light)
+                delay(6000L)
+
+                val phase = SessionStateBus.blePhase.value
+                val isConnected = phase == BleConnectionPhase.CONNECTED_CLOCK ||
+                    phase == BleConnectionPhase.CONNECTED_COMPASS ||
+                    phase == BleConnectionPhase.CONNECTED_NAVIGATING
+
+                if (isConnected) {
+                    break
+                }
+
+                val adapter = bluetoothAdapter
+                if (adapter == null || !adapter.isEnabled) {
+                    continue
+                }
+
+                ensureLocalGattServerOpen()
+
+                val pairing = prefsRepo.pairingPrefsFlow.first()
+                val targetMac = activeDevice?.address ?: pairing.pairedMacAddress
+
+                if (!targetMac.isNullOrBlank()) {
+                    val knownDevice = runCatching { adapter.getRemoteDevice(targetMac) }.getOrNull()
+                    if (knownDevice != null) {
+                        SessionStateBus.updateBlePhase(BleConnectionPhase.CONNECTING)
+                        gattClient?.close()
+                        gattClient = knownDevice.connectGatt(
+                            context,
+                            false,
+                            gattCallback,
+                            BluetoothDevice.TRANSPORT_LE
+                        )
+                        continue
+                    }
+                }
+
+                // If MAC not known yet, run a short 3.5s scan
+                val scanner = adapter.bluetoothLeScanner
+                if (scanner != null) {
+                    SessionStateBus.updateBlePhase(BleConnectionPhase.SCANNING)
+                    val filters = listOf(
+                        ScanFilter.Builder().setDeviceName(TripperProtocolConstants.DEVICE_NAME).build()
+                    )
+                    val settings = ScanSettings.Builder()
+                        .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                        .build()
+
+                    runCatching { scanner.startScan(filters, settings, scanCallback) }
+                    delay(3500L)
+                    runCatching { scanner.stopScan(scanCallback) }
+                    if (SessionStateBus.blePhase.value == BleConnectionPhase.SCANNING) {
+                        SessionStateBus.updateBlePhase(BleConnectionPhase.DISCONNECTED)
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopAutoReconnectPolling() {
+        autoReconnectJob?.cancel()
+        autoReconnectJob = null
     }
 
     private fun transitionToConnectedIdle() {

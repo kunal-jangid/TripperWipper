@@ -163,4 +163,16 @@ class FreeRoutingEngineTest {
         assertEquals(1, route.steps.size)
         assertEquals(169, route.steps[0].distanceMeters)
     }
+
+    @Test
+    fun `calculates proximity distance and formats distance strings`() {
+        val dist = FreeRoutingEngine.calculateDistanceMeters(28.4551, 77.0038, 28.4968, 77.0961)
+        assertTrue("Distance should be around 10km", dist in 8_000..12_000)
+
+        val placeClose = GeocodedPlace("Test", "Test", 0.0, 0.0, 450)
+        assertEquals("450 m away", placeClose.formattedDistance())
+
+        val placeFar = GeocodedPlace("Test", "Test", 0.0, 0.0, 3200)
+        assertEquals("3.2 km away", placeFar.formattedDistance())
+    }
 }
