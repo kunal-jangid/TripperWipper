@@ -156,4 +156,46 @@ object FuelMileageCalculator {
         }
         return sb.toString()
     }
+
+    /**
+     * Parses CSV rows exported by [toCsv] back into [FuelLogEntity] records.
+     */
+    fun parseCsv(csvText: String): List<FuelLogEntity> {
+        val lines = csvText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        if (lines.size < 2) return emptyList()
+        val result = mutableListOf<FuelLogEntity>()
+        val dateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
+
+        for (line in lines.drop(1)) {
+            val cols = line.split(",")
+            if (cols.size < 9) continue
+            val dateStr = cols[1].trim()
+            val timeStr = cols[2].trim()
+            val tzId = cols[3].trim().ifEmpty { ZoneId.systemDefault().id }
+            val odoKm = cols[4].trim().toDoubleOrNull() ?: continue
+            val fuelLiters = cols[6].trim().toDoubleOrNull() ?: continue
+            val pricePerL = cols[7].trim().toDoubleOrNull() ?: continue
+            val totalCost = cols[8].trim().toDoubleOrNull() ?: calculateTotalCost(fuelLiters, pricePerL)
+
+            val zone = runCatching { ZoneId.of(tzId) }.getOrDefault(ZoneId.systemDefault())
+            val epochMs = runCatching {
+                java.time.LocalDateTime.parse("$dateStr $timeStr", dateTimeFormatter)
+                    .atZone(zone)
+                    .toInstant()
+                    .toEpochMilli()
+            }.getOrDefault(System.currentTimeMillis())
+
+            result.add(
+                FuelLogEntity(
+                    timestampEpochMs = epochMs,
+                    timeZoneId = zone.id,
+                    odometerKm = odoKm,
+                    fuelLiters = fuelLiters,
+                    pricePerLiter = pricePerL,
+                    totalCost = totalCost
+                )
+            )
+        }
+        return result
+    }
 }

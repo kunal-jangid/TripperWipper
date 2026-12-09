@@ -21,7 +21,7 @@ class SpeedBracketConverter {
 
 @Database(
     entities = [RideEntity::class, RidePointEntity::class, FuelLogEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(SpeedBracketConverter::class)

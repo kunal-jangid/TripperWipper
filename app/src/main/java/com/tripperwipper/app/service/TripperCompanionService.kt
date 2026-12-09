@@ -1,5 +1,6 @@
 package com.tripperwipper.app.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,10 +8,13 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.tripperwipper.app.MainActivity
 import com.tripperwipper.app.R
 import com.tripperwipper.app.ble.TripperBleManager
@@ -73,8 +77,26 @@ class TripperCompanionService : Service() {
 
         when (intent?.action) {
             ACTION_START_SCAN_OR_CONNECT -> {
-                val targetMac = intent.getStringExtra(EXTRA_TARGET_MAC)
-                bleManager.startScanAndConnect(targetMac)
+                val hasBluetooth = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.BLUETOOTH_CONNECT
+                    ) == PackageManager.PERMISSION_GRANTED ||
+                        ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.BLUETOOTH_SCAN
+                        ) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    true
+                }
+
+                if (!hasBluetooth) {
+                    Log.w("TripperCompanionService", "Skipping scan: Bluetooth runtime permission not granted")
+                    SessionStateBus.updateBlePhase(BleConnectionPhase.DISCONNECTED)
+                } else {
+                    val targetMac = intent.getStringExtra(EXTRA_TARGET_MAC)
+                    bleManager.startScanAndConnect(targetMac)
+                }
             }
             ACTION_SUBMIT_PIN -> {
                 val pin = intent.getStringExtra(EXTRA_PIN_DIGITS).orEmpty()
@@ -114,14 +136,55 @@ class TripperCompanionService : Service() {
             SessionStateBus.liveTelemetry.value
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                initialNotification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            )
+            var fgsType = 0
+            val hasLocation = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+
+            val hasBluetooth = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.BLUETOOTH_CONNECT
+                ) == PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.BLUETOOTH_SCAN
+                    ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+
+            if (hasLocation) {
+                fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            }
+            if (hasBluetooth) {
+                fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            }
+
+            try {
+                if (fgsType != 0) {
+                    startForeground(NOTIFICATION_ID, initialNotification, fgsType)
+                } else {
+                    startForeground(NOTIFICATION_ID, initialNotification)
+                }
+            } catch (se: SecurityException) {
+                Log.e("TripperCompanionService", "SecurityException during startForeground: missing runtime permissions", se)
+                SessionStateBus.updateBlePhase(BleConnectionPhase.DISCONNECTED)
+                stopSelf()
+            }
         } else {
-            startForeground(NOTIFICATION_ID, initialNotification)
+            try {
+                startForeground(NOTIFICATION_ID, initialNotification)
+            } catch (se: SecurityException) {
+                Log.e("TripperCompanionService", "SecurityException during startForeground", se)
+                SessionStateBus.updateBlePhase(BleConnectionPhase.DISCONNECTED)
+                stopSelf()
+            }
         }
     }
 

@@ -1,6 +1,8 @@
 package com.tripperwipper.app
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanFilter
 import android.companion.AssociationInfo
 import android.companion.AssociationRequest
@@ -15,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -35,6 +38,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -80,6 +84,7 @@ class MainActivity : ComponentActivity() {
                 val unmatchedLog by viewModel.unmatchedLog.collectAsState()
                 val displayPrefs by viewModel.displayPrefs.collectAsState()
                 val pairingPrefs by viewModel.pairingPrefs.collectAsState()
+                val minRideDistanceMeters by viewModel.minRideDistanceMeters.collectAsState()
                 val completedRides by viewModel.completedRides.collectAsState()
                 val selectedRide by viewModel.selectedRideWithPoints.collectAsState()
                 val fuelSummary by viewModel.fuelSummary.collectAsState()
@@ -87,6 +92,7 @@ class MainActivity : ComponentActivity() {
                 var arePermissionsGranted by remember { mutableStateOf(areRuntimePermissionsGranted()) }
                 var isNotificationListenerEnabled by remember { mutableStateOf(isNotificationServiceEnabled()) }
                 var isBatteryUnrestricted by remember { mutableStateOf(isIgnoringBatteryOptimizations()) }
+                var pendingConnectAfterPermissions by remember { mutableStateOf(false) }
 
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
@@ -105,12 +111,69 @@ class MainActivity : ComponentActivity() {
                     ActivityResultContracts.RequestMultiplePermissions()
                 ) {
                     arePermissionsGranted = areRuntimePermissionsGranted()
+                    if (arePermissionsGranted && pendingConnectAfterPermissions) {
+                        pendingConnectAfterPermissions = false
+                        viewModel.startScanAndConnect()
+                    }
+                }
+
+                LaunchedEffect(Unit) {
+                    if (!arePermissionsGranted) {
+                        permissionLauncher.launch(requiredRuntimePermissions())
+                    }
                 }
 
                 val cdmLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.StartIntentSenderForResult()
                 ) {
-                    viewModel.startScanAndConnect()
+                    if (arePermissionsGranted) {
+                        viewModel.startScanAndConnect()
+                    } else {
+                        pendingConnectAfterPermissions = true
+                        permissionLauncher.launch(requiredRuntimePermissions())
+                    }
+                }
+
+                val exportBackupLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("application/zip")
+                ) { uri ->
+                    if (uri != null) {
+                        viewModel.exportBackup(uri) { result ->
+                            val msg = result.fold(
+                                onSuccess = { "Backed up ${it.ridesCount} rides & ${it.fuelLogsCount} fuel logs" },
+                                onFailure = { "Backup failed: ${it.message}" }
+                            )
+                            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+
+                val restoreBackupLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        viewModel.restoreBackup(uri) { result ->
+                            val msg = result.fold(
+                                onSuccess = { "Restored ${it.ridesCount} rides & ${it.fuelLogsCount} fuel logs" },
+                                onFailure = { "Restore failed: ${it.message}" }
+                            )
+                            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+
+                val importCsvLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        viewModel.importFuelCsv(uri) { result ->
+                            val msg = result.fold(
+                                onSuccess = { "Imported $it fuel log(s)" },
+                                onFailure = { "CSV import failed: ${it.message}" }
+                            )
+                            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }
 
                 Scaffold(
@@ -158,7 +221,27 @@ class MainActivity : ComponentActivity() {
                                 packetRate = packetRate,
                                 unmatchedLog = unmatchedLog,
                                 handedness = displayPrefs.trafficHandedness,
-                                onScanAndConnectClick = { viewModel.startScanAndConnect() },
+                                onScanAndConnectClick = {
+                                    if (!arePermissionsGranted) {
+                                        pendingConnectAfterPermissions = true
+                                        permissionLauncher.launch(requiredRuntimePermissions())
+                                    } else {
+                                        val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+                                        val isBtOn = btManager?.adapter?.isEnabled == true
+                                        if (!isBtOn) {
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                "Please enable Bluetooth to connect to Tripper Pod",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                            runCatching {
+                                                startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                                            }
+                                        } else {
+                                            viewModel.startScanAndConnect()
+                                        }
+                                    }
+                                },
                                 onSubmitPin = { viewModel.submitPin(it) },
                                 onToggleDeskSim = { viewModel.setDeskSimulatorEnabled(it) },
                                 onInjectNavState = { viewModel.injectMockNavState(it) },
@@ -171,6 +254,7 @@ class MainActivity : ComponentActivity() {
                                 selectedRide = selectedRide,
                                 onSelectRide = { viewModel.selectRide(it) },
                                 onDeleteRide = { viewModel.deleteRide(it) },
+                                onGroupRides = { ids, name -> viewModel.groupRides(ids, name) },
                                 onExportGpx = { shareRideGpx(it) }
                             )
                             2 -> MileageScreen(
@@ -179,11 +263,15 @@ class MainActivity : ComponentActivity() {
                                     viewModel.addFuelLog(odo, fuel, price)
                                 },
                                 onDeleteFuelLog = { viewModel.deleteFuelLog(it) },
-                                onExportCsv = { shareFuelCsv(it) }
+                                onExportCsv = { shareFuelCsv(it) },
+                                onImportCsv = {
+                                    importCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*"))
+                                }
                             )
                             3 -> SettingsScreen(
                                 displayPrefs = displayPrefs,
                                 pairingPrefs = pairingPrefs,
+                                minRideDistanceMeters = minRideDistanceMeters,
                                 arePermissionsGranted = arePermissionsGranted,
                                 isNotificationListenerEnabled = isNotificationListenerEnabled,
                                 isBatteryUnrestricted = isBatteryUnrestricted,
@@ -202,7 +290,14 @@ class MainActivity : ComponentActivity() {
                                     requestIgnoreBatteryOptimizations()
                                 },
                                 onUpdateDisplayPrefs = { viewModel.updateDisplayPrefs(it) },
-                                onResetPairing = { viewModel.resetPairing() }
+                                onResetPairing = { viewModel.resetPairing() },
+                                onUpdateMinRideDistance = { viewModel.setMinRideDistanceMeters(it) },
+                                onExportBackup = {
+                                    exportBackupLauncher.launch("TripperWipper-Backup.zip")
+                                },
+                                onRestoreBackup = {
+                                    restoreBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                                }
                             )
                         }
                     }
@@ -216,11 +311,9 @@ class MainActivity : ComponentActivity() {
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION
         )
-        if (!BuildConfig.IS_STANDALONE) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                perms.add(Manifest.permission.BLUETOOTH_SCAN)
-                perms.add(Manifest.permission.BLUETOOTH_CONNECT)
-            }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            perms.add(Manifest.permission.BLUETOOTH_SCAN)
+            perms.add(Manifest.permission.BLUETOOTH_CONNECT)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)

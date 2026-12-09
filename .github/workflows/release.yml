@@ -81,27 +81,27 @@ jobs:
           echo "CLEAN_VERSION=${CLEAN_VERSION}" >> "$GITHUB_ENV"
           echo "TAG_NAME=v${CLEAN_VERSION}" >> "$GITHUB_ENV"
           chmod +x ./gradlew
-          ./gradlew testStandaloneReleaseUnitTest testFullReleaseUnitTest assembleStandaloneRelease assembleFullRelease \
+          ./gradlew testReleaseUnitTest assembleRelease bundleRelease \
             -PappVersionName="${CLEAN_VERSION}" \
             -PappVersionCode="${GITHUB_RUN_NUMBER}" \
             --no-daemon
 
-      - name: Package Flavored APKs & SHA-256 Checksums
+      - name: Package Release APK, AAB & SHA-256 Checksums
         run: |
-          STANDALONE_SRC=$(find app/build/outputs/apk/standalone/release -name "*.apk" | head -n 1)
-          FULL_SRC=$(find app/build/outputs/apk/full/release -name "*.apk" | head -n 1)
+          APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          AAB_SRC=$(find app/build/outputs/bundle/release -name "*.aab" | head -n 1)
 
-          STANDALONE_APK="TripperWipper-v${CLEAN_VERSION}-standalone.apk"
-          FULL_APK="TripperWipper-v${CLEAN_VERSION}-full-tripperpod.apk"
+          RELEASE_APK="TripperWipper-v${CLEAN_VERSION}.apk"
+          RELEASE_AAB="TripperWipper-v${CLEAN_VERSION}.aab"
 
-          cp "${STANDALONE_SRC}" "${STANDALONE_APK}"
-          cp "${FULL_SRC}" "${FULL_APK}"
+          cp "${APK_SRC}" "${RELEASE_APK}"
+          cp "${AAB_SRC}" "${RELEASE_AAB}"
 
-          sha256sum "${STANDALONE_APK}" > "${STANDALONE_APK}.sha256"
-          sha256sum "${FULL_APK}" > "${FULL_APK}.sha256"
+          sha256sum "${RELEASE_APK}" > "${RELEASE_APK}.sha256"
+          sha256sum "${RELEASE_AAB}" > "${RELEASE_AAB}.sha256"
 
-          echo "STANDALONE_APK=${STANDALONE_APK}" >> "$GITHUB_ENV"
-          echo "FULL_APK=${FULL_APK}" >> "$GITHUB_ENV"
+          echo "RELEASE_APK=${RELEASE_APK}" >> "$GITHUB_ENV"
+          echo "RELEASE_AAB=${RELEASE_AAB}" >> "$GITHUB_ENV"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -111,11 +111,11 @@ jobs:
           name: "TripperWipper ${{ env.TAG_NAME }}"
           body: |
             ### Release Downloads
-            - **`TripperWipper-v${{ env.CLEAN_VERSION }}-standalone.apk`** *(Recommended)*: Zero sensitive permissions, zero Play Protect warnings, in-app OpenStreetMap turn-by-turn navigation, ride tracking, and mileage logging.
-            - **`TripperWipper-v${{ env.CLEAN_VERSION }}-full-tripperpod.apk`**: Full Royal Enfield Tripper Pod BLE bridge + Google Maps Notification Scraper.
+            - **`TripperWipper-v${{ env.CLEAN_VERSION }}.aab`**: Signed Android App Bundle for Google Play Store upload.
+            - **`TripperWipper-v${{ env.CLEAN_VERSION }}.apk`**: Direct sideload APK (Royal Enfield Tripper Pod BLE bridge + Google Maps Notification Scraper).
           generate_release_notes: true
           files: |
-            ${{ env.STANDALONE_APK }}
-            ${{ env.STANDALONE_APK }}.sha256
-            ${{ env.FULL_APK }}
-            ${{ env.FULL_APK }}.sha256
+            ${{ env.RELEASE_APK }}
+            ${{ env.RELEASE_APK }}.sha256
+            ${{ env.RELEASE_AAB }}
+            ${{ env.RELEASE_AAB }}.sha256

@@ -2,9 +2,12 @@ package com.tripperwipper.app.ui
 
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.tripperwipper.app.data.BackupManager
+import com.tripperwipper.app.data.BackupSummary
 import com.tripperwipper.app.data.FuelLogEntity
 import com.tripperwipper.app.data.PairingPrefs
 import com.tripperwipper.app.data.RideDatabase
@@ -47,6 +50,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val pairingPrefs: StateFlow<PairingPrefs> = prefsRepo.pairingPrefsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PairingPrefs())
+
+    val minRideDistanceMeters: StateFlow<Int> = prefsRepo.minRideDistanceMetersFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 1000)
 
     val completedRides: StateFlow<List<RideEntity>> = rideDao.observeCompletedRides()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -134,6 +140,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun groupRides(rideIds: List<Long>, groupName: String?) {
+        if (rideIds.isEmpty()) return
+        viewModelScope.launch {
+            rideDao.updateRideGroup(rideIds, groupName?.trim()?.takeIf { it.isNotEmpty() })
+        }
+    }
+
     fun addFuelLog(
         odometerKm: Double,
         fuelLiters: Double,
@@ -162,6 +175,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun importFuelCsv(uri: Uri, onResult: (Result<Int>) -> Unit) {
+        viewModelScope.launch {
+            val result = runCatching {
+                val text = getApplication<Application>().contentResolver.openInputStream(uri)
+                    ?.bufferedReader()
+                    ?.use { it.readText() }
+                    ?: error("Unable to read CSV file")
+                val entries = FuelMileageCalculator.parseCsv(text)
+                for (entry in entries) {
+                    rideDao.insertFuelLog(entry)
+                }
+                entries.size
+            }
+            onResult(result)
+        }
+    }
+
     fun updateDisplayPrefs(prefs: TripperDisplayPrefs) {
         viewModelScope.launch {
             prefsRepo.updateDisplayPrefs(prefs)
@@ -172,6 +202,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun resetPairing() {
         viewModelScope.launch {
             prefsRepo.setPaired(false, null)
+        }
+    }
+
+    fun setMinRideDistanceMeters(meters: Int) {
+        viewModelScope.launch {
+            prefsRepo.setMinRideDistanceMeters(meters)
+        }
+    }
+
+    fun exportBackup(uri: Uri, onResult: (Result<BackupSummary>) -> Unit) {
+        viewModelScope.launch {
+            val result = runCatching {
+                val stream = getApplication<Application>().contentResolver.openOutputStream(uri)
+                    ?: error("Unable to open destination file")
+                BackupManager.exportToZip(stream, rideDao, prefsRepo)
+            }
+            onResult(result)
+        }
+    }
+
+    fun restoreBackup(uri: Uri, onResult: (Result<BackupSummary>) -> Unit) {
+        viewModelScope.launch {
+            val result = runCatching {
+                val stream = getApplication<Application>().contentResolver.openInputStream(uri)
+                    ?: error("Unable to open backup file")
+                BackupManager.restoreFromZip(stream, rideDao, prefsRepo)
+            }
+            onResult(result)
         }
     }
 }

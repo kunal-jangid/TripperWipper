@@ -58,7 +58,8 @@ fun MileageScreen(
     summary: FuelTrackerSummary,
     onAddFuelLog: (odometerKm: Double, fuelLiters: Double, pricePerLiter: Double) -> Unit,
     onDeleteFuelLog: (Long) -> Unit,
-    onExportCsv: (FuelTrackerSummary) -> Unit
+    onExportCsv: (FuelTrackerSummary) -> Unit,
+    onImportCsv: () -> Unit
 ) {
     val isFirstSetup = summary.entriesNewestFirst.isEmpty()
     var showForm by remember(isFirstSetup) { mutableStateOf(isFirstSetup) }
@@ -225,6 +226,22 @@ fun MileageScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                    OutlinedButton(
+                        onClick = onImportCsv,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 46.dp),
+                        shape = OneUiShapes.PillShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "Import CSV",
+                            color = HunterColors.InstrumentAmber,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            maxLines = 1
+                        )
                     }
                 }
             }

@@ -16,6 +16,7 @@ import com.tripperwipper.app.service.SessionStateBus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.cos
@@ -28,6 +29,7 @@ class RideTelemetryRecorder(
     private val rideDao: RideDao
 ) {
     private val fusedClient = LocationServices.getFusedLocationProviderClient(context)
+    private val prefsRepo = com.tripperwipper.app.data.UserPreferencesRepository(context)
     private var activeRideId: Long? = null
     private val recordedSamples = mutableListOf<RidePointSample>()
 
@@ -216,7 +218,9 @@ class RideTelemetryRecorder(
             val summary = RideCalculator.computeSummary(snapshot)
             val telemetryState = SessionStateBus.liveTelemetry.value
             val isUserInitiated = telemetryState.isSimulatedRide || telemetryState.isManualRide
-            if (!isUserInitiated && RideCalculator.shouldDiscardMicroRide(summary.totalElapsedMs, summary.totalDistanceMeters)) {
+            val minDistanceMeters = prefsRepo.minRideDistanceMetersFlow.firstOrNull() ?: 1000
+            val belowThreshold = !telemetryState.isSimulatedRide && summary.totalDistanceMeters < minDistanceMeters
+            if (belowThreshold || (!isUserInitiated && RideCalculator.shouldDiscardMicroRide(summary.totalElapsedMs, summary.totalDistanceMeters))) {
                 rideDao.deleteRideById(rideId)
             } else if (snapshot.isNotEmpty()) {
                 val first = snapshot.first()

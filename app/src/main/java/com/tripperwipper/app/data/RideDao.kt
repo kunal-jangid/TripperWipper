@@ -21,6 +21,9 @@ interface RideDao {
     @Query("DELETE FROM rides WHERE id = :rideId")
     suspend fun deleteRideById(rideId: Long)
 
+    @Query("UPDATE rides SET groupName = :groupName WHERE id IN (:rideIds)")
+    suspend fun updateRideGroup(rideIds: List<Long>, groupName: String?)
+
     @Query("SELECT * FROM rides WHERE isActive = 0 ORDER BY startTimeEpochMs DESC")
     fun observeCompletedRides(): Flow<List<RideEntity>>
 
@@ -49,4 +52,22 @@ interface RideDao {
 
     @Query("SELECT * FROM fuel_logs ORDER BY timestampEpochMs ASC, id ASC")
     fun observeFuelLogsChronological(): Flow<List<FuelLogEntity>>
+
+    @Query("SELECT * FROM rides ORDER BY startTimeEpochMs ASC")
+    suspend fun getAllRidesOnce(): List<RideEntity>
+
+    @Query("SELECT * FROM ride_points ORDER BY timestampEpochMs ASC")
+    suspend fun getAllPointsOnce(): List<RidePointEntity>
+
+    @Query("SELECT * FROM fuel_logs ORDER BY timestampEpochMs ASC, id ASC")
+    suspend fun getAllFuelLogsOnce(): List<FuelLogEntity>
+
+    @Query("DELETE FROM rides")
+    suspend fun clearAllRides()
+
+    @Query("DELETE FROM fuel_logs")
+    suspend fun clearAllFuelLogs()
+
+    @Insert
+    suspend fun insertPoints(points: List<RidePointEntity>)
 }

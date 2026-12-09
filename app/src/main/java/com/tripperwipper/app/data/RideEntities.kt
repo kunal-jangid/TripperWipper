@@ -23,6 +23,7 @@ data class RideEntity(
     val endLat: Double,
     val endLng: Double,
     val isActive: Boolean,
+    val groupName: String? = null,
     val syncedToCloud: Boolean = false,
     val remoteId: String? = null,
     val userId: String? = null

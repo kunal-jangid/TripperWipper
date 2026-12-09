@@ -3,6 +3,7 @@ package com.tripperwipper.app.data
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.tripperwipper.app.protocol.BottomLineMode
@@ -30,6 +31,17 @@ class UserPreferencesRepository(private val context: Context) {
         val USE_24_HOUR = booleanPreferencesKey("use_24_hour")
         val DAY_NIGHT_MODE = stringPreferencesKey("day_night_mode")
         val TRAFFIC_HANDEDNESS = stringPreferencesKey("traffic_handedness")
+        val MIN_RIDE_DISTANCE_METERS = intPreferencesKey("min_ride_distance_meters")
+    }
+
+    val minRideDistanceMetersFlow: Flow<Int> = context.dataStore.data.map { prefs ->
+        prefs[Keys.MIN_RIDE_DISTANCE_METERS] ?: 1000
+    }
+
+    suspend fun setMinRideDistanceMeters(meters: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.MIN_RIDE_DISTANCE_METERS] = meters.coerceAtLeast(0)
+        }
     }
 
     val displayPrefsFlow: Flow<TripperDisplayPrefs> = context.dataStore.data.map { prefs ->

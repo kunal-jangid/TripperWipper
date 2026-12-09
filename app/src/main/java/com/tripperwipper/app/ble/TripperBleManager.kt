@@ -1,5 +1,6 @@
 package com.tripperwipper.app.ble
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -16,8 +17,11 @@ import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
+import android.util.Log
+import androidx.core.content.ContextCompat
 import com.tripperwipper.app.data.UserPreferencesRepository
 import com.tripperwipper.app.protocol.DayNightMode
 import com.tripperwipper.app.protocol.IdleScreenMode
@@ -73,9 +77,29 @@ class TripperBleManager(
         observeNavigationAndSimulatorLoop()
     }
 
+    fun hasBluetoothPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.BLUETOOTH_SCAN
+                ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
     fun startScanAndConnect(targetMacAddress: String? = null) {
         val adapter = bluetoothAdapter ?: return
         if (!adapter.isEnabled) return
+        if (!hasBluetoothPermission()) {
+            Log.w("TripperBleManager", "Cannot scan/connect: Bluetooth runtime permission missing")
+            SessionStateBus.updateBlePhase(BleConnectionPhase.DISCONNECTED)
+            return
+        }
 
         ensureLocalGattServerOpen()
 
@@ -98,7 +122,13 @@ class TripperBleManager(
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .build()
 
-        scanner.startScan(filters, settings, scanCallback)
+        try {
+            scanner.startScan(filters, settings, scanCallback)
+        } catch (se: SecurityException) {
+            Log.e("TripperBleManager", "SecurityException starting LE scan", se)
+            SessionStateBus.updateBlePhase(BleConnectionPhase.DISCONNECTED)
+            return
+        }
         scanJob = scope.launch {
             delay(15_000L)
             runCatching { scanner.stopScan(scanCallback) }
@@ -109,13 +139,23 @@ class TripperBleManager(
     }
 
     fun connectToDevice(device: BluetoothDevice) {
+        if (!hasBluetoothPermission()) {
+            Log.w("TripperBleManager", "Cannot connect to device: Bluetooth runtime permission missing")
+            SessionStateBus.updateBlePhase(BleConnectionPhase.DISCONNECTED)
+            return
+        }
         scanJob?.cancel()
         runCatching { bluetoothAdapter?.bluetoothLeScanner?.stopScan(scanCallback) }
         ensureLocalGattServerOpen()
         activeDevice = device
         SessionStateBus.updateBlePhase(BleConnectionPhase.CONNECTING)
         gattClient?.close()
-        gattClient = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        try {
+            gattClient = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        } catch (se: SecurityException) {
+            Log.e("TripperBleManager", "SecurityException calling connectGatt", se)
+            SessionStateBus.updateBlePhase(BleConnectionPhase.DISCONNECTED)
+        }
     }
 
     fun submitPin(pinDigits: String) {
@@ -149,7 +189,8 @@ class TripperBleManager(
 
     private fun ensureLocalGattServerOpen() {
         if (gattServer != null) return
-        val server = bluetoothManager.openGattServer(context, gattServerCallback) ?: return
+        if (!hasBluetoothPermission()) return
+        val server = runCatching { bluetoothManager.openGattServer(context, gattServerCallback) }.getOrNull() ?: return
         val service = BluetoothGattService(
             TripperProtocolConstants.SERVICE_UUID,
             BluetoothGattService.SERVICE_TYPE_PRIMARY
@@ -287,7 +328,7 @@ class TripperBleManager(
                 }
 
                 val adapter = bluetoothAdapter
-                if (adapter == null || !adapter.isEnabled) {
+                if (adapter == null || !adapter.isEnabled || !hasBluetoothPermission()) {
                     continue
                 }
 
@@ -301,12 +342,16 @@ class TripperBleManager(
                     if (knownDevice != null) {
                         SessionStateBus.updateBlePhase(BleConnectionPhase.CONNECTING)
                         gattClient?.close()
-                        gattClient = knownDevice.connectGatt(
-                            context,
-                            false,
-                            gattCallback,
-                            BluetoothDevice.TRANSPORT_LE
-                        )
+                        try {
+                            gattClient = knownDevice.connectGatt(
+                                context,
+                                false,
+                                gattCallback,
+                                BluetoothDevice.TRANSPORT_LE
+                            )
+                        } catch (se: SecurityException) {
+                            Log.e("TripperBleManager", "SecurityException during autoReconnect connectGatt", se)
+                        }
                         continue
                     }
                 }
@@ -322,9 +367,14 @@ class TripperBleManager(
                         .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                         .build()
 
-                    runCatching { scanner.startScan(filters, settings, scanCallback) }
-                    delay(3500L)
-                    runCatching { scanner.stopScan(scanCallback) }
+                    try {
+                        scanner.startScan(filters, settings, scanCallback)
+                        delay(3500L)
+                        runCatching { scanner.stopScan(scanCallback) }
+                    } catch (se: SecurityException) {
+                        Log.e("TripperBleManager", "SecurityException during autoReconnect scan", se)
+                    }
+
                     if (SessionStateBus.blePhase.value == BleConnectionPhase.SCANNING) {
                         SessionStateBus.updateBlePhase(BleConnectionPhase.DISCONNECTED)
                     }

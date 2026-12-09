@@ -24,22 +24,22 @@ object HunterColors {
     val AmoledBlack: Color
         @Composable
         @ReadOnlyComposable
-        get() = if (isSystemInDarkTheme()) Color(0xFF000000) else Color(0xFFF2F2F7)
+        get() = if (isSystemInDarkTheme()) Color(0xFF090B10) else Color(0xFFF8F9FC)
 
     val OneUiSurface: Color
         @Composable
         @ReadOnlyComposable
-        get() = if (isSystemInDarkTheme()) Color(0xFF17171A) else Color(0xFFFFFFFF)
+        get() = if (isSystemInDarkTheme()) Color(0xFF121620) else Color(0xFFFFFFFF)
 
     val OneUiElevated: Color
         @Composable
         @ReadOnlyComposable
-        get() = if (isSystemInDarkTheme()) Color(0xFF222227) else Color(0xFFF0F2F6)
+        get() = if (isSystemInDarkTheme()) Color(0xFF1B2230) else Color(0xFFF1F3F9)
 
     val OneUiDivider: Color
         @Composable
         @ReadOnlyComposable
-        get() = if (isSystemInDarkTheme()) Color(0xFF2C2C32) else Color(0xFFE2E4EA)
+        get() = if (isSystemInDarkTheme()) Color(0xFF262F40) else Color(0xFFE2E8F0)
 
     // Aliases for existing surface references
     val GunmetalSurface: Color
@@ -52,11 +52,11 @@ object HunterColors {
         @ReadOnlyComposable
         get() = OneUiElevated
 
-    // One UI 9 Semantic & Action Accents
+    // Royal Blue, Golden & White Accents
     val OneUiBlue: Color
         @Composable
         @ReadOnlyComposable
-        get() = if (isSystemInDarkTheme()) Color(0xFF387AFF) else Color(0xFF0381FE)
+        get() = if (isSystemInDarkTheme()) Color(0xFF3B82F6) else Color(0xFF1E40AF)
 
     val OneUiGreen: Color
         @Composable
@@ -71,17 +71,17 @@ object HunterColors {
     val InstrumentAmber: Color
         @Composable
         @ReadOnlyComposable
-        get() = if (isSystemInDarkTheme()) Color(0xFFFF9F0A) else Color(0xFFD97706)
+        get() = if (isSystemInDarkTheme()) Color(0xFFF5C542) else Color(0xFFC99700)
 
     val CrispWhite: Color
         @Composable
         @ReadOnlyComposable
-        get() = if (isSystemInDarkTheme()) Color(0xFFF5F5F7) else Color(0xFF121216)
+        get() = if (isSystemInDarkTheme()) Color(0xFFF8FAFC) else Color(0xFF0F172A)
 
     val MutedSlate: Color
         @Composable
         @ReadOnlyComposable
-        get() = if (isSystemInDarkTheme()) Color(0xFF9898A0) else Color(0xFF5E6068)
+        get() = if (isSystemInDarkTheme()) Color(0xFF94A3B8) else Color(0xFF64748B)
 
     // Telemetry Speed Bracket Palette
     val BracketSlowBlue = Color(0xFF3B82F6)
@@ -105,31 +105,31 @@ private val OneUiAdaptiveShapes = Shapes(
 )
 
 private val HunterOneUiDarkColorScheme = darkColorScheme(
-    primary = Color(0xFF387AFF),
-    onPrimary = Color(0xFFF5F5F7),
-    secondary = Color(0xFFFF9F0A),
-    onSecondary = Color(0xFF000000),
+    primary = Color(0xFF3B82F6),
+    onPrimary = Color(0xFFF8FAFC),
+    secondary = Color(0xFFF5C542),
+    onSecondary = Color(0xFF090B10),
     tertiary = Color(0xFFFF453A),
-    background = Color(0xFF000000),
-    onBackground = Color(0xFFF5F5F7),
-    surface = Color(0xFF17171A),
-    onSurface = Color(0xFFF5F5F7),
-    surfaceVariant = Color(0xFF222227),
-    onSurfaceVariant = Color(0xFF9898A0)
+    background = Color(0xFF090B10),
+    onBackground = Color(0xFFF8FAFC),
+    surface = Color(0xFF121620),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF1B2230),
+    onSurfaceVariant = Color(0xFF94A3B8)
 )
 
 private val HunterOneUiLightColorScheme = lightColorScheme(
-    primary = Color(0xFF0381FE),
+    primary = Color(0xFF1E40AF),
     onPrimary = Color(0xFFFFFFFF),
-    secondary = Color(0xFFD97706),
+    secondary = Color(0xFFC99700),
     onSecondary = Color(0xFFFFFFFF),
     tertiary = Color(0xFFE11D48),
-    background = Color(0xFFF2F2F7),
-    onBackground = Color(0xFF121216),
+    background = Color(0xFFF8F9FC),
+    onBackground = Color(0xFF0F172A),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF121216),
-    surfaceVariant = Color(0xFFF0F2F6),
-    onSurfaceVariant = Color(0xFF5E6068)
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFF1F3F9),
+    onSurfaceVariant = Color(0xFF64748B)
 )
 
 @Composable

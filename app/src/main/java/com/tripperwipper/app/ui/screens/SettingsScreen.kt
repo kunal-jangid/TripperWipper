@@ -47,6 +47,7 @@ import com.tripperwipper.app.ui.theme.OneUiShapes
 fun SettingsScreen(
     displayPrefs: TripperDisplayPrefs,
     pairingPrefs: PairingPrefs,
+    minRideDistanceMeters: Int,
     arePermissionsGranted: Boolean,
     isNotificationListenerEnabled: Boolean,
     isBatteryUnrestricted: Boolean,
@@ -55,10 +56,11 @@ fun SettingsScreen(
     onRequestPermissions: () -> Unit,
     onRequestBatteryUnrestricted: () -> Unit,
     onUpdateDisplayPrefs: (TripperDisplayPrefs) -> Unit,
-    onResetPairing: () -> Unit
+    onResetPairing: () -> Unit,
+    onUpdateMinRideDistance: (Int) -> Unit,
+    onExportBackup: () -> Unit,
+    onRestoreBackup: () -> Unit
 ) {
-    val isStandalone = BuildConfig.IS_STANDALONE
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -75,7 +77,7 @@ fun SettingsScreen(
                 fontWeight = FontWeight.ExtraBold
             )
             Text(
-                text = if (isStandalone) "Permissions & Display Preferences" else "System Permissions & Tripper Pod Preferences",
+                text = "System Permissions & Tripper Pod Preferences",
                 color = HunterColors.MutedSlate,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
@@ -100,7 +102,7 @@ fun SettingsScreen(
                 )
 
                 ChecklistRow(
-                    title = if (isStandalone) "1. Location Permissions" else "1. BLE & Location Permissions",
+                    title = "1. BLE & Location Permissions",
                     subtitle = if (arePermissionsGranted) {
                         "Granted • Ready for GPS telemetry & speed logging"
                     } else {
@@ -111,36 +113,34 @@ fun SettingsScreen(
                     onClick = onRequestPermissions
                 )
 
-                if (!isStandalone) {
-                    HorizontalDivider(color = HunterColors.OneUiDivider)
-                    ChecklistRow(
-                        title = "2. Companion Device (RE_DISP)",
-                        subtitle = if (pairingPrefs.isPaired) {
-                            "Paired (${pairingPrefs.pairedMacAddress ?: "RE_DISP"})"
-                        } else {
-                            "Associate RE_DISP for 30s ignition auto-wake"
-                        },
-                        actionLabel = if (pairingPrefs.isPaired) "Re-pair" else "Associate",
-                        isConfigured = pairingPrefs.isPaired,
-                        onClick = onAssociateCompanionDevice
-                    )
-                    HorizontalDivider(color = HunterColors.OneUiDivider)
-                    ChecklistRow(
-                        title = "3. Google Maps Notification Access",
-                        subtitle = if (isNotificationListenerEnabled) {
-                            "Active • Reading Google Maps directions"
-                        } else {
-                            "Enable TripperWipper Maps Bridge"
-                        },
-                        actionLabel = if (isNotificationListenerEnabled) "Active" else "Enable",
-                        isConfigured = isNotificationListenerEnabled,
-                        onClick = onOpenNotificationListenerSettings
-                    )
-                }
+                HorizontalDivider(color = HunterColors.OneUiDivider)
+                ChecklistRow(
+                    title = "2. Companion Device (RE_DISP)",
+                    subtitle = if (pairingPrefs.isPaired) {
+                        "Paired (${pairingPrefs.pairedMacAddress ?: "RE_DISP"})"
+                    } else {
+                        "Associate RE_DISP for 30s ignition auto-wake"
+                    },
+                    actionLabel = if (pairingPrefs.isPaired) "Re-pair" else "Associate",
+                    isConfigured = pairingPrefs.isPaired,
+                    onClick = onAssociateCompanionDevice
+                )
+                HorizontalDivider(color = HunterColors.OneUiDivider)
+                ChecklistRow(
+                    title = "3. Google Maps Notification Access",
+                    subtitle = if (isNotificationListenerEnabled) {
+                        "Active • Reading Google Maps directions"
+                    } else {
+                        "Enable TripperWipper Maps Bridge"
+                    },
+                    actionLabel = if (isNotificationListenerEnabled) "Active" else "Enable",
+                    isConfigured = isNotificationListenerEnabled,
+                    onClick = onOpenNotificationListenerSettings
+                )
 
                 HorizontalDivider(color = HunterColors.OneUiDivider)
                 ChecklistRow(
-                    title = if (isStandalone) "2. Unrestricted Battery" else "4. Unrestricted Battery",
+                    title = "4. Unrestricted Battery",
                     subtitle = if (isBatteryUnrestricted) {
                         "Unrestricted • Background GPS protected"
                     } else {
@@ -164,7 +164,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
-                    text = if (isStandalone) "Gauge Display Preferences" else "Tripper Pod Display Preferences",
+                    text = "Tripper Pod Display Preferences",
                     color = HunterColors.CrispWhite,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp
@@ -296,21 +296,97 @@ fun SettingsScreen(
                     )
                 }
 
-                if (!isStandalone) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(2.dp))
+                OutlinedButton(
+                    onClick = onResetPairing,
+                    shape = OneUiShapes.PillShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = "Forget RE_DISP & Force New PIN (21 01)",
+                        color = HunterColors.RebelRed,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                // Minimum Ride Distance Threshold
+                HorizontalDivider(color = HunterColors.OneUiDivider)
+                Text(
+                    text = "Minimum Ride Distance (Auto-Discard Short Rides)",
+                    color = HunterColors.CrispWhite,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(0 to "All", 500 to "0.5 km", 1000 to "1.0 km", 2000 to "2.0 km").forEach { (meters, label) ->
+                        FilterChip(
+                            selected = minRideDistanceMeters == meters,
+                            onClick = { onUpdateMinRideDistance(meters) },
+                            label = { Text(label, maxLines = 1, fontSize = 12.sp) },
+                            shape = OneUiShapes.PillShape
+                        )
+                    }
+                }
+            }
+        }
+
+        // Backup & Restore Card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
+            shape = OneUiShapes.CardShape
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Backup & Restore",
+                    fontSize = 16.sp,
+                    color = HunterColors.CrispWhite,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Export or restore all trips, GPS tracks, fuel mileage logs, and display preferences as a portable ZIP file.",
+                    color = HunterColors.MutedSlate,
+                    fontSize = 12.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedButton(
-                        onClick = onResetPairing,
+                        onClick = onExportBackup,
                         shape = OneUiShapes.PillShape,
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f)
                             .heightIn(min = 48.dp)
                     ) {
                         Text(
-                            text = "Forget RE_DISP & Force New PIN (21 01)",
-                            color = HunterColors.RebelRed,
+                            text = "Export ZIP",
+                            color = HunterColors.OneUiBlue,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 1
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onRestoreBackup,
+                        shape = OneUiShapes.PillShape,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = "Restore ZIP",
+                            color = HunterColors.InstrumentAmber,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
                 }

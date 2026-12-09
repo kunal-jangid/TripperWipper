@@ -20,15 +20,27 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,8 +82,57 @@ fun RidesScreen(
     selectedRide: RideWithPoints?,
     onSelectRide: (Long?) -> Unit,
     onDeleteRide: (Long) -> Unit,
+    onGroupRides: (List<Long>, String?) -> Unit,
     onExportGpx: (RideWithPoints) -> Unit
 ) {
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var showGroupDialog by remember { mutableStateOf(false) }
+    var groupNameInput by remember { mutableStateOf("") }
+
+    if (showGroupDialog) {
+        AlertDialog(
+            onDismissRequest = { showGroupDialog = false },
+            containerColor = HunterColors.OneUiSurface,
+            shape = OneUiShapes.CardShape,
+            title = {
+                Text(
+                    text = "Group ${selectedIds.size} Ride(s)",
+                    color = HunterColors.CrispWhite,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = groupNameInput,
+                    onValueChange = { groupNameInput = it },
+                    label = { Text("Group Name (e.g. Nandi Hills Trip)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onGroupRides(selectedIds.toList(), groupNameInput)
+                        showGroupDialog = false
+                        groupNameInput = ""
+                        selectionMode = false
+                        selectedIds = emptySet()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue)
+                ) {
+                    Text("Save Group", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGroupDialog = false }) {
+                    Text("Cancel", color = HunterColors.MutedSlate)
+                }
+            }
+        )
+    }
+
     if (selectedRide != null) {
         RideDetailMapView(
             rideWithPoints = selectedRide,
@@ -89,20 +150,77 @@ fun RidesScreen(
                 .background(HunterColors.AmoledBlack)
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
-                Text(
-                    text = "Ride History",
-                    color = HunterColors.CrispWhite,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    text = "MapLibre + OpenFreeMap • Offline-First Room Storage",
-                    color = HunterColors.MutedSlate,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Ride History",
+                        color = HunterColors.CrispWhite,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "MapLibre + OpenFreeMap • Offline-First Room Storage",
+                        color = HunterColors.MutedSlate,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                if (rides.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = {
+                            selectionMode = !selectionMode
+                            selectedIds = emptySet()
+                        },
+                        shape = OneUiShapes.PillShape
+                    ) {
+                        Text(
+                            text = if (selectionMode) "Done" else "Select",
+                            color = HunterColors.OneUiBlue,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
             }
+
+            if (selectionMode && selectedIds.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = { showGroupDialog = true },
+                        shape = OneUiShapes.PillShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Folder, contentDescription = null, tint = Color.White)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Group (${selectedIds.size})", color = Color.White, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            selectedIds.forEach { onDeleteRide(it) }
+                            selectedIds = emptySet()
+                            selectionMode = false
+                        },
+                        shape = OneUiShapes.PillShape,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, tint = HunterColors.RebelRed)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Delete (${selectedIds.size})", color = HunterColors.RebelRed, maxLines = 1)
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
 
             if (rides.isEmpty()) {
@@ -125,19 +243,49 @@ fun RidesScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Tap \"Start GPS Ride\" or \"Start Demo Ride\" on the Cockpit tab, or connect your Hunter 350 RE_DISP pod to record automatically.",
+                            text = "Tap \"Start GPS Ride\" on the Cockpit tab, or connect your Hunter 350 RE_DISP pod to record automatically.",
                             color = HunterColors.MutedSlate,
                             fontSize = 14.sp
                         )
                     }
                 }
             } else {
+                val grouped = remember(rides) {
+                    rides.groupBy { it.groupName?.takeIf { g -> g.isNotBlank() } }
+                }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(rides, key = { it.id }) { ride ->
-                        RideSummaryCard(
-                            ride = ride,
-                            onClick = { onSelectRide(ride.id) }
-                        )
+                    grouped.forEach { (groupName, groupRides) ->
+                        if (groupName != null) {
+                            item(key = "header_$groupName") {
+                                Text(
+                                    text = "📁 $groupName (${groupRides.size})",
+                                    color = HunterColors.InstrumentAmber,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        items(groupRides, key = { it.id }) { ride ->
+                            val isSelected = selectedIds.contains(ride.id)
+                            RideSummaryCard(
+                                ride = ride,
+                                selectionMode = selectionMode,
+                                isSelected = isSelected,
+                                onDeleteClick = { onDeleteRide(ride.id) },
+                                onClick = {
+                                    if (selectionMode) {
+                                        selectedIds = if (isSelected) {
+                                            selectedIds - ride.id
+                                        } else {
+                                            selectedIds + ride.id
+                                        }
+                                    } else {
+                                        onSelectRide(ride.id)
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -148,6 +296,9 @@ fun RidesScreen(
 @Composable
 private fun RideSummaryCard(
     ride: RideEntity,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onDeleteClick: () -> Unit = {},
     onClick: () -> Unit
 ) {
     val formatter = remember {
@@ -159,7 +310,10 @@ private fun RideSummaryCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) HunterColors.OneUiElevated else HunterColors.OneUiSurface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         shape = OneUiShapes.CardShape
     ) {
         Column(
@@ -171,6 +325,14 @@ private fun RideSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (selectionMode) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = if (isSelected) HunterColors.OneUiBlue else HunterColors.MutedSlate
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 Text(
                     text = dateStr,
                     color = HunterColors.CrispWhite,
@@ -189,6 +351,15 @@ private fun RideSummaryCard(
                     fontSize = 16.sp,
                     maxLines = 1
                 )
+                if (!selectionMode) {
+                    IconButton(onClick = onDeleteClick) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Delete Ride",
+                            tint = HunterColors.RebelRed
+                        )
+                    }
+                }
             }
 
             Row(

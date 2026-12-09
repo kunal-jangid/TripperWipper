@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Standalone flavor: zero BLE, zero notification listener, 100% clean for Play Protect -->
-    <application>
-        <service
-            android:name=".service.TripperCompanionService"
-            android:foregroundServiceType="location" />
-    </application>
-</manifest>
