@@ -44,6 +44,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.app.NotificationManagerCompat
@@ -60,7 +62,11 @@ import com.tripperwipper.app.ui.MainViewModel
 import com.tripperwipper.app.ui.screens.CockpitScreen
 import com.tripperwipper.app.ui.screens.MileageScreen
 import com.tripperwipper.app.ui.screens.RidesScreen
+import com.tripperwipper.app.ble.BikeProfile
+import com.tripperwipper.app.data.UserPreferencesRepository
+import com.tripperwipper.app.logging.DiagnosticLogger
 import com.tripperwipper.app.ui.screens.SettingsScreen
+import com.tripperwipper.app.ui.theme.DesignSystemPreset
 import com.tripperwipper.app.ui.theme.HunterColors
 import com.tripperwipper.app.ui.theme.HunterTheme
 import java.util.concurrent.Executor
@@ -74,7 +80,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            HunterTheme {
+            val prefsRepo = remember { UserPreferencesRepository(applicationContext) }
+            val bikeProfile by prefsRepo.bikeProfileFlow.collectAsState(initial = BikeProfile.ROYAL_ENFIELD_HUNTER_350)
+            val diagnosticLoggingEnabled by prefsRepo.diagnosticLoggingEnabledFlow.collectAsState(initial = false)
+            val designPreset by prefsRepo.designPresetFlow.collectAsState(initial = DesignSystemPreset.NORDIC_PRECISION)
+
+            HunterTheme(
+                designPreset = designPreset,
+                bikeProfile = bikeProfile
+            ) {
                 var selectedTab by remember { mutableIntStateOf(0) }
                 val blePhase by viewModel.blePhase.collectAsState()
                 val podState by viewModel.virtualPodState.collectAsState()
@@ -133,6 +147,31 @@ class MainActivity : ComponentActivity() {
                         permissionLauncher.launch(requiredRuntimePermissions())
                     }
                 }
+
+                val exportLogLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("text/plain")
+                ) { uri ->
+                    if (uri != null) {
+                        val file = DiagnosticLogger.getLogFile()
+                        if (file != null && file.exists()) {
+                            runCatching {
+                                contentResolver.openOutputStream(uri)?.use { out ->
+                                    file.inputStream().use { it.copyTo(out) }
+                                }
+                                Toast.makeText(this@MainActivity, "Diagnostic log exported", Toast.LENGTH_SHORT).show()
+                            }.onFailure {
+                                Toast.makeText(this@MainActivity, "Failed to export log", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            Toast.makeText(this@MainActivity, "No diagnostic log recorded yet", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                val coroutineScope = rememberCoroutineScope()
+                val prefsRepo = remember { UserPreferencesRepository(applicationContext) }
+                val bikeProfile by prefsRepo.bikeProfileFlow.collectAsState(initial = BikeProfile.ROYAL_ENFIELD_HUNTER_350)
+                val diagnosticLoggingEnabled by prefsRepo.diagnosticLoggingEnabledFlow.collectAsState(initial = false)
+                val designPreset by prefsRepo.designPresetFlow.collectAsState(initial = DesignSystemPreset.NORDIC_PRECISION)
 
                 val exportBackupLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.CreateDocument("application/zip")
@@ -214,6 +253,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         when (selectedTab) {
                             0 -> CockpitScreen(
+                                bikeProfile = bikeProfile,
                                 blePhase = blePhase,
                                 podState = podState,
                                 telemetry = telemetry,
@@ -250,6 +290,7 @@ class MainActivity : ComponentActivity() {
                                 onToggleSimulatedRide = { viewModel.setSimulatedRideRecording(it) }
                             )
                             1 -> RidesScreen(
+                                bikeProfile = bikeProfile,
                                 rides = completedRides,
                                 selectedRide = selectedRide,
                                 onSelectRide = { viewModel.selectRide(it) },
@@ -258,6 +299,7 @@ class MainActivity : ComponentActivity() {
                                 onExportGpx = { shareRideGpx(it) }
                             )
                             2 -> MileageScreen(
+                                bikeProfile = bikeProfile,
                                 summary = fuelSummary,
                                 onAddFuelLog = { odo, fuel, price ->
                                     viewModel.addFuelLog(odo, fuel, price)
@@ -292,6 +334,25 @@ class MainActivity : ComponentActivity() {
                                 onUpdateDisplayPrefs = { viewModel.updateDisplayPrefs(it) },
                                 onResetPairing = { viewModel.resetPairing() },
                                 onUpdateMinRideDistance = { viewModel.setMinRideDistanceMeters(it) },
+                                bikeProfile = bikeProfile,
+                                diagnosticLoggingEnabled = diagnosticLoggingEnabled,
+                                onUpdateBikeProfile = { profile ->
+                                    coroutineScope.launch { prefsRepo.setBikeProfile(profile) }
+                                },
+                                onToggleDiagnosticLogging = { enabled ->
+                                    coroutineScope.launch { prefsRepo.setDiagnosticLoggingEnabled(enabled) }
+                                },
+                                onExportDiagnosticLogs = {
+                                    exportLogLauncher.launch("tripper_ble_log.txt")
+                                },
+                                onClearDiagnosticLogs = {
+                                    DiagnosticLogger.clear()
+                                    Toast.makeText(this@MainActivity, "Diagnostic log cleared", Toast.LENGTH_SHORT).show()
+                                },
+                                designPreset = designPreset,
+                                onUpdateDesignPreset = { preset ->
+                                    coroutineScope.launch { prefsRepo.setDesignPreset(preset) }
+                                },
                                 onExportBackup = {
                                     exportBackupLauncher.launch("TripperWipper-Backup.zip")
                                 },

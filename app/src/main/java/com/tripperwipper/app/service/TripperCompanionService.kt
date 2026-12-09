@@ -17,7 +17,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.tripperwipper.app.MainActivity
 import com.tripperwipper.app.R
+import com.tripperwipper.app.ble.BikeBleTransport
+import com.tripperwipper.app.ble.BikeProfile
+import com.tripperwipper.app.ble.KtmBccuBleManager
 import com.tripperwipper.app.ble.TripperBleManager
+import com.tripperwipper.app.logging.DiagnosticLogger
 import com.tripperwipper.app.data.RideDatabase
 import com.tripperwipper.app.data.UserPreferencesRepository
 import com.tripperwipper.app.telemetry.RideTelemetryRecorder
@@ -32,12 +36,14 @@ class TripperCompanionService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var prefsRepo: UserPreferencesRepository
-    private lateinit var bleManager: TripperBleManager
+    private var bleManager: BikeBleTransport? = null
+    private var currentBikeProfile: BikeProfile? = null
     private lateinit var telemetryRecorder: RideTelemetryRecorder
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        DiagnosticLogger.init(applicationContext, enabled = false)
         prefsRepo = UserPreferencesRepository(applicationContext)
         val db = RideDatabase.getInstance(applicationContext)
 
@@ -46,13 +52,21 @@ class TripperCompanionService : Service() {
             scope = serviceScope,
             rideDao = db.rideDao()
         )
-        bleManager = TripperBleManager(
-            context = applicationContext,
-            scope = serviceScope,
-            prefsRepo = prefsRepo,
-            onHandshakeConnected = { telemetryRecorder.onBleConnected() },
-            onUnexpectedDisconnect = { telemetryRecorder.onUnexpectedBleDisconnect() }
-        )
+        switchBikeTransport(BikeProfile.ROYAL_ENFIELD_HUNTER_350)
+
+        serviceScope.launch {
+            prefsRepo.diagnosticLoggingEnabledFlow.collect { enabled ->
+                DiagnosticLogger.setEnabled(enabled)
+            }
+        }
+
+        serviceScope.launch {
+            prefsRepo.bikeProfileFlow.collect { profile ->
+                if (profile != currentBikeProfile) {
+                    switchBikeTransport(profile)
+                }
+            }
+        }
 
         serviceScope.launch {
             prefsRepo.displayPrefsFlow.collect { prefs ->
@@ -95,12 +109,12 @@ class TripperCompanionService : Service() {
                     SessionStateBus.updateBlePhase(BleConnectionPhase.DISCONNECTED)
                 } else {
                     val targetMac = intent.getStringExtra(EXTRA_TARGET_MAC)
-                    bleManager.startScanAndConnect(targetMac)
+                    bleManager?.startScanAndConnect(targetMac)
                 }
             }
             ACTION_SUBMIT_PIN -> {
                 val pin = intent.getStringExtra(EXTRA_PIN_DIGITS).orEmpty()
-                bleManager.submitPin(pin)
+                (bleManager as? TripperBleManager)?.submitPin(pin)
             }
             ACTION_START_MANUAL_RIDE -> {
                 telemetryRecorder.startManualGpsRide()
@@ -113,7 +127,7 @@ class TripperCompanionService : Service() {
             }
             ACTION_STOP_SERVICE -> {
                 telemetryRecorder.finalizeAndStopRide()
-                bleManager.disconnectAndClose()
+                bleManager?.disconnect(intentionalReset = false)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -125,9 +139,30 @@ class TripperCompanionService : Service() {
 
     override fun onDestroy() {
         telemetryRecorder.finalizeAndStopRide()
-        bleManager.disconnectAndClose()
+        bleManager?.destroy()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun switchBikeTransport(profile: BikeProfile) {
+        bleManager?.destroy()
+        currentBikeProfile = profile
+        DiagnosticLogger.i("TripperCompanionService", "Switching BLE transport to ${profile.displayName}")
+        bleManager = when (profile) {
+            BikeProfile.ROYAL_ENFIELD_HUNTER_350 -> TripperBleManager(
+                context = applicationContext,
+                scope = serviceScope,
+                prefsRepo = prefsRepo,
+                onHandshakeConnected = { telemetryRecorder.onBleConnected() },
+                onUnexpectedDisconnect = { telemetryRecorder.onUnexpectedBleDisconnect() }
+            )
+            BikeProfile.KTM_390_ADV_GEN3 -> KtmBccuBleManager(
+                context = applicationContext,
+                scope = serviceScope,
+                onHandshakeConnected = { telemetryRecorder.onBleConnected() },
+                onUnexpectedDisconnect = { telemetryRecorder.onUnexpectedBleDisconnect() }
+            )
+        }
     }
 
     private fun promoteToForeground() {
@@ -205,9 +240,10 @@ class TripperCompanionService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val profile = currentBikeProfile ?: BikeProfile.ROYAL_ENFIELD_HUNTER_350
         val subtitle = when {
             telemetry.isInGracePeriod ->
-                "RE_DISP disconnected — Ride pauses in ${telemetry.graceSecondsRemaining}s"
+                "${profile.deviceLabel} disconnected — Ride pauses in ${telemetry.graceSecondsRemaining}s"
             telemetry.isRecording ->
                 "Speed: %.0f km/h • Dist: %.2f km".format(
                     telemetry.currentSpeedKmh,
@@ -218,7 +254,7 @@ class TripperCompanionService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("Hunter 350 • ${phase.label}")
+            .setContentTitle("${profile.shortName} • ${phase.label}")
             .setContentText(subtitle)
             .setContentIntent(openAppIntent)
             .setOngoing(true)

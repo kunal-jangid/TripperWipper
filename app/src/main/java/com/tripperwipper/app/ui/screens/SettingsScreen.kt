@@ -1,6 +1,10 @@
 package com.tripperwipper.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,8 +20,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -26,6 +34,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -33,12 +45,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tripperwipper.app.BuildConfig
+import com.tripperwipper.app.ble.BikeProfile
 import com.tripperwipper.app.data.PairingPrefs
 import com.tripperwipper.app.protocol.BottomLineMode
 import com.tripperwipper.app.protocol.DayNightMode
 import com.tripperwipper.app.protocol.IdleScreenMode
 import com.tripperwipper.app.protocol.TrafficHandedness
 import com.tripperwipper.app.protocol.TripperDisplayPrefs
+import com.tripperwipper.app.ui.theme.DesignSystemPreset
 import com.tripperwipper.app.ui.theme.HunterColors
 import com.tripperwipper.app.ui.theme.OneUiShapes
 
@@ -59,7 +73,15 @@ fun SettingsScreen(
     onResetPairing: () -> Unit,
     onUpdateMinRideDistance: (Int) -> Unit,
     onExportBackup: () -> Unit,
-    onRestoreBackup: () -> Unit
+    onRestoreBackup: () -> Unit,
+    bikeProfile: BikeProfile = BikeProfile.ROYAL_ENFIELD_HUNTER_350,
+    diagnosticLoggingEnabled: Boolean = false,
+    onUpdateBikeProfile: (BikeProfile) -> Unit = {},
+    onToggleDiagnosticLogging: (Boolean) -> Unit = {},
+    onExportDiagnosticLogs: () -> Unit = {},
+    onClearDiagnosticLogs: () -> Unit = {},
+    designPreset: DesignSystemPreset = DesignSystemPreset.NORDIC_PRECISION,
+    onUpdateDesignPreset: (DesignSystemPreset) -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -77,29 +99,70 @@ fun SettingsScreen(
                 fontWeight = FontWeight.ExtraBold
             )
             Text(
-                text = "System Permissions & Tripper Pod Preferences",
+                text = bikeProfile.settingsSubtitle,
                 color = HunterColors.MutedSlate,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
         }
 
-        // System Permissions Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
-            shape = OneUiShapes.CardShape
+        // Bike Profile Card
+        CollapsibleSettingsCard(
+            title = "Motorcycle Profile",
+            subtitle = bikeProfile.shortName,
+            initiallyExpanded = false
         ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            Text(
+                text = "Select your motorcycle's encrypted BLE tripper protocol.",
+                color = HunterColors.MutedSlate,
+                fontSize = 12.sp
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = "System Permissions",
-                    color = HunterColors.CrispWhite,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp
-                )
+                BikeProfile.entries.forEach { profile ->
+                    FilterChip(
+                        selected = bikeProfile == profile,
+                        onClick = { onUpdateBikeProfile(profile) },
+                        label = {
+                            Text(
+                                text = profile.shortName,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
+            }
+        }
+
+        // Design System Preset Card
+        CollapsibleSettingsCard(
+            title = "Design System Preset",
+            subtitle = designPreset.displayName,
+            initiallyExpanded = false
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DesignSystemPreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = designPreset == preset,
+                        onClick = { onUpdateDesignPreset(preset) },
+                        label = { Text(preset.displayName) }
+                    )
+                }
+            }
+        }
+
+        // System Permissions Card
+        CollapsibleSettingsCard(
+            title = "System Permissions",
+            subtitle = if (arePermissionsGranted && isNotificationListenerEnabled) "All permissions granted" else "Action required",
+            initiallyExpanded = false
+        ) {
 
                 ChecklistRow(
                     title = "1. BLE & Location Permissions",
@@ -115,11 +178,11 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = HunterColors.OneUiDivider)
                 ChecklistRow(
-                    title = "2. Companion Device (RE_DISP)",
+                    title = "2. Companion Device (${bikeProfile.deviceLabel})",
                     subtitle = if (pairingPrefs.isPaired) {
-                        "Paired (${pairingPrefs.pairedMacAddress ?: "RE_DISP"})"
+                        "Paired (${pairingPrefs.pairedMacAddress ?: bikeProfile.deviceLabel})"
                     } else {
-                        "Associate RE_DISP for 30s ignition auto-wake"
+                        "Associate ${bikeProfile.deviceLabel} for 30s ignition auto-wake"
                     },
                     actionLabel = if (pairingPrefs.isPaired) "Re-pair" else "Associate",
                     isConfigured = pairingPrefs.isPaired,
@@ -150,25 +213,12 @@ fun SettingsScreen(
                     isConfigured = isBatteryUnrestricted,
                     onClick = onRequestBatteryUnrestricted
                 )
-            }
-        }
-
         // Display Preferences Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
-            shape = OneUiShapes.CardShape
+        CollapsibleSettingsCard(
+            title = bikeProfile.displayPrefsTitle,
+            subtitle = "Clock, handedness & ride threshold",
+            initiallyExpanded = false
         ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Text(
-                    text = "Tripper Pod Display Preferences",
-                    color = HunterColors.CrispWhite,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp
-                )
 
                 Text(
                     text = "Idle Screen Mode",
@@ -181,13 +231,13 @@ fun SettingsScreen(
                 ) {
                     FilterChip(
                         selected = displayPrefs.idleScreenMode == IdleScreenMode.NATIVE_CLOCK,
-                        shape = OneUiShapes.PillShape,
+                        shape = RoundedCornerShape(12.dp),
                         onClick = { onUpdateDisplayPrefs(displayPrefs.copy(idleScreenMode = IdleScreenMode.NATIVE_CLOCK)) },
                         label = { Text("Native Clock (Default)", maxLines = 1) }
                     )
                     FilterChip(
                         selected = displayPrefs.idleScreenMode == IdleScreenMode.GPS_COMPASS,
-                        shape = OneUiShapes.PillShape,
+                        shape = RoundedCornerShape(12.dp),
                         onClick = { onUpdateDisplayPrefs(displayPrefs.copy(idleScreenMode = IdleScreenMode.GPS_COMPASS)) },
                         label = { Text("GPS Compass", maxLines = 1) }
                     )
@@ -204,19 +254,19 @@ fun SettingsScreen(
                 ) {
                     FilterChip(
                         selected = displayPrefs.bottomLineMode == BottomLineMode.ETA,
-                        shape = OneUiShapes.PillShape,
+                        shape = RoundedCornerShape(12.dp),
                         onClick = { onUpdateDisplayPrefs(displayPrefs.copy(bottomLineMode = BottomLineMode.ETA)) },
                         label = { Text("Arrival Time (ETA)", maxLines = 1) }
                     )
                     FilterChip(
                         selected = displayPrefs.bottomLineMode == BottomLineMode.TIME_REMAINING,
-                        shape = OneUiShapes.PillShape,
+                        shape = RoundedCornerShape(12.dp),
                         onClick = { onUpdateDisplayPrefs(displayPrefs.copy(bottomLineMode = BottomLineMode.TIME_REMAINING)) },
                         label = { Text("Time Remaining", maxLines = 1) }
                     )
                     FilterChip(
                         selected = displayPrefs.bottomLineMode == BottomLineMode.TOTAL_DISTANCE,
-                        shape = OneUiShapes.PillShape,
+                        shape = RoundedCornerShape(12.dp),
                         onClick = { onUpdateDisplayPrefs(displayPrefs.copy(bottomLineMode = BottomLineMode.TOTAL_DISTANCE)) },
                         label = { Text("Total Distance", maxLines = 1) }
                     )
@@ -233,13 +283,13 @@ fun SettingsScreen(
                 ) {
                     FilterChip(
                         selected = displayPrefs.trafficHandedness == TrafficHandedness.LEFT_HAND,
-                        shape = OneUiShapes.PillShape,
+                        shape = RoundedCornerShape(12.dp),
                         onClick = { onUpdateDisplayPrefs(displayPrefs.copy(trafficHandedness = TrafficHandedness.LEFT_HAND)) },
                         label = { Text("Left-Hand (India • 0x0B)", maxLines = 1) }
                     )
                     FilterChip(
                         selected = displayPrefs.trafficHandedness == TrafficHandedness.RIGHT_HAND,
-                        shape = OneUiShapes.PillShape,
+                        shape = RoundedCornerShape(12.dp),
                         onClick = { onUpdateDisplayPrefs(displayPrefs.copy(trafficHandedness = TrafficHandedness.RIGHT_HAND)) },
                         label = { Text("Right-Hand (0x32)", maxLines = 1) }
                     )
@@ -256,19 +306,19 @@ fun SettingsScreen(
                 ) {
                     FilterChip(
                         selected = displayPrefs.dayNightMode == DayNightMode.AUTO_SYSTEM,
-                        shape = OneUiShapes.PillShape,
+                        shape = RoundedCornerShape(12.dp),
                         onClick = { onUpdateDisplayPrefs(displayPrefs.copy(dayNightMode = DayNightMode.AUTO_SYSTEM)) },
                         label = { Text("Auto (System)", maxLines = 1) }
                     )
                     FilterChip(
                         selected = displayPrefs.dayNightMode == DayNightMode.FORCE_DAY,
-                        shape = OneUiShapes.PillShape,
+                        shape = RoundedCornerShape(12.dp),
                         onClick = { onUpdateDisplayPrefs(displayPrefs.copy(dayNightMode = DayNightMode.FORCE_DAY)) },
                         label = { Text("Always Day", maxLines = 1) }
                     )
                     FilterChip(
                         selected = displayPrefs.dayNightMode == DayNightMode.FORCE_NIGHT,
-                        shape = OneUiShapes.PillShape,
+                        shape = RoundedCornerShape(12.dp),
                         onClick = { onUpdateDisplayPrefs(displayPrefs.copy(dayNightMode = DayNightMode.FORCE_NIGHT)) },
                         label = { Text("Always Night", maxLines = 1) }
                     )
@@ -299,13 +349,13 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(2.dp))
                 OutlinedButton(
                     onClick = onResetPairing,
-                    shape = OneUiShapes.PillShape,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
                     Text(
-                        text = "Forget RE_DISP & Force New PIN (21 01)",
+                        text = "Forget ${bikeProfile.deviceLabel} & Force New PIN (21 01)",
                         color = HunterColors.RebelRed,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -329,29 +379,16 @@ fun SettingsScreen(
                             selected = minRideDistanceMeters == meters,
                             onClick = { onUpdateMinRideDistance(meters) },
                             label = { Text(label, maxLines = 1, fontSize = 12.sp) },
-                            shape = OneUiShapes.PillShape
+                            shape = RoundedCornerShape(12.dp)
                         )
                     }
                 }
-            }
-        }
-
         // Backup & Restore Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
-            shape = OneUiShapes.CardShape
+        CollapsibleSettingsCard(
+            title = "Backup & Restore",
+            subtitle = "Export or import rides, fuel logs & settings",
+            initiallyExpanded = false
         ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Backup & Restore",
-                    fontSize = 16.sp,
-                    color = HunterColors.CrispWhite,
-                    fontWeight = FontWeight.Bold
-                )
                 Text(
                     text = "Export or restore all trips, GPS tracks, fuel mileage logs, and display preferences as a portable ZIP file.",
                     color = HunterColors.MutedSlate,
@@ -363,7 +400,7 @@ fun SettingsScreen(
                 ) {
                     OutlinedButton(
                         onClick = onExportBackup,
-                        shape = OneUiShapes.PillShape,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -377,7 +414,7 @@ fun SettingsScreen(
                     }
                     OutlinedButton(
                         onClick = onRestoreBackup,
-                        shape = OneUiShapes.PillShape,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -390,7 +427,53 @@ fun SettingsScreen(
                         )
                     }
                 }
+        }
+
+        // Diagnostic BLE Logging Card (Bottom)
+        CollapsibleSettingsCard(
+            title = "Diagnostic BLE Logging",
+            subtitle = if (diagnosticLoggingEnabled) "Enabled at startup" else "Disabled",
+            initiallyExpanded = false
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Log BLE scan, GATT & handshake events from startup for debugging.",
+                    color = HunterColors.MutedSlate,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f).padding(end = 12.dp)
+                )
+                Switch(
+                    checked = diagnosticLoggingEnabled,
+                    onCheckedChange = onToggleDiagnosticLogging
+                )
             }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onExportDiagnosticLogs,
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, HunterColors.OneUiDivider)
+                ) {
+                    Text("Export Log", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = onClearDiagnosticLogs,
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, HunterColors.OneUiDivider)
+                ) {
+                    Text("Clear", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        }
         }
     }
 }
@@ -427,7 +510,7 @@ private fun ChecklistRow(
         }
         Button(
             onClick = onClick,
-            shape = OneUiShapes.PillShape,
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.defaultMinSize(minWidth = 96.dp, minHeight = 40.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             colors = ButtonDefaults.buttonColors(
@@ -442,6 +525,62 @@ private fun ChecklistRow(
                 maxLines = 1,
                 softWrap = false
             )
+        }
+    }
+}
+
+@Composable
+private fun CollapsibleSettingsCard(
+    title: String,
+    subtitle: String? = null,
+    initiallyExpanded: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    var expanded by remember { mutableStateOf(initiallyExpanded) }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = HunterColors.OneUiSurface),
+        shape = OneUiShapes.CardShape
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = title,
+                        color = HunterColors.CrispWhite,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            color = HunterColors.MutedSlate,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    tint = HunterColors.MutedSlate
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    content()
+                }
+            }
         }
     }
 }

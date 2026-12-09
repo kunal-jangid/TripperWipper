@@ -55,6 +55,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.tripperwipper.app.ble.BikeProfile
 import com.tripperwipper.app.data.RideEntity
 import com.tripperwipper.app.data.RidePointEntity
 import com.tripperwipper.app.data.RideWithPoints
@@ -83,6 +84,7 @@ fun RidesScreen(
     onSelectRide: (Long?) -> Unit,
     onDeleteRide: (Long) -> Unit,
     onGroupRides: (List<Long>, String?) -> Unit,
+    bikeProfile: BikeProfile = BikeProfile.ROYAL_ENFIELD_HUNTER_350,
     onExportGpx: (RideWithPoints) -> Unit
 ) {
     var selectionMode by remember { mutableStateOf(false) }
@@ -243,7 +245,7 @@ fun RidesScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Tap \"Start GPS Ride\" on the Cockpit tab, or connect your Hunter 350 RE_DISP pod to record automatically.",
+                            text = "Tap \"Start GPS Ride\" on the Cockpit tab, or connect your ${bikeProfile.shortName} ${bikeProfile.deviceLabel} to record automatically.",
                             color = HunterColors.MutedSlate,
                             fontSize = 14.sp
                         )

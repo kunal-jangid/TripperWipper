@@ -12,8 +12,8 @@ import kotlinx.coroutines.flow.update
 
 enum class BleConnectionPhase(val label: String) {
     DISCONNECTED("Disconnected"),
-    SCANNING("Scanning for RE_DISP..."),
-    CONNECTING("Connecting to RE_DISP..."),
+    SCANNING("Scanning..."),
+    CONNECTING("Connecting..."),
     PIN_REQUIRED("PIN Required on Pod"),
     CONNECTED_CLOCK("Connected (Native Clock)"),
     CONNECTED_COMPASS("Connected (GPS Compass)"),
