@@ -47,7 +47,7 @@ class TripperBleManager(
     private val prefsRepo: UserPreferencesRepository,
     private val onHandshakeConnected: () -> Unit,
     private val onUnexpectedDisconnect: () -> Unit
-) {
+) : BikeBleTransport {
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter? get() = bluetoothManager.adapter
 
@@ -64,7 +64,7 @@ class TripperBleManager(
     private var wasNavigating: Boolean = false
 
     @Volatile
-    var isIntentionalClockReset: Boolean = false
+    override var isIntentionalClockReset: Boolean = false
         private set
 
     private val packetTimestamps = ArrayDeque<Long>()
@@ -77,7 +77,7 @@ class TripperBleManager(
         observeNavigationAndSimulatorLoop()
     }
 
-    fun hasBluetoothPermission(): Boolean {
+    override fun hasBluetoothPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             ContextCompat.checkSelfPermission(
                 context,
@@ -92,7 +92,7 @@ class TripperBleManager(
         }
     }
 
-    fun startScanAndConnect(targetMacAddress: String? = null) {
+    override fun startScanAndConnect(targetMacAddress: String?) {
         val adapter = bluetoothAdapter ?: return
         if (!adapter.isEnabled) return
         if (!hasBluetoothPermission()) {
@@ -172,6 +172,14 @@ class TripperBleManager(
             transitionToConnectedIdle()
             onHandshakeConnected()
         }
+    }
+
+    override fun disconnect(intentionalReset: Boolean) {
+        disconnectAndClose()
+    }
+
+    override fun destroy() {
+        disconnectAndClose()
     }
 
     fun disconnectAndClose() {

@@ -37,6 +37,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun VirtualTripperPodCanvas(
     podState: VirtualPodState,
+    brandUpper: String = "ROYAL ENFIELD",
     modifier: Modifier = Modifier
 ) {
     val isNight = podState.isNight || podState.mode == VirtualPodMode.DISCONNECTED
@@ -69,7 +70,7 @@ fun VirtualTripperPodCanvas(
                 val timeStr = LocalTime.now().format(DateTimeFormatter.ofPattern("hh:mm a"))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "ROYAL ENFIELD",
+                        text = brandUpper,
                         color = accentOrange,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,

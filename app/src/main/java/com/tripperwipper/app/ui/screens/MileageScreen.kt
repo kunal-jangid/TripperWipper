@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tripperwipper.app.ble.BikeProfile
 import com.tripperwipper.app.telemetry.ComputedFuelEntry
 import com.tripperwipper.app.telemetry.FuelMileageCalculator
 import com.tripperwipper.app.telemetry.FuelTrackerSummary
@@ -59,7 +60,8 @@ fun MileageScreen(
     onAddFuelLog: (odometerKm: Double, fuelLiters: Double, pricePerLiter: Double) -> Unit,
     onDeleteFuelLog: (Long) -> Unit,
     onExportCsv: (FuelTrackerSummary) -> Unit,
-    onImportCsv: () -> Unit
+    onImportCsv: () -> Unit,
+    bikeProfile: BikeProfile = BikeProfile.ROYAL_ENFIELD_HUNTER_350
 ) {
     val isFirstSetup = summary.entriesNewestFirst.isEmpty()
     var showForm by remember(isFirstSetup) { mutableStateOf(isFirstSetup) }
@@ -120,7 +122,7 @@ fun MileageScreen(
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "Hunter 350 Refuel Log • km/L Efficiency",
+                    text = bikeProfile.refuelSubtitle,
                     color = HunterColors.MutedSlate,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium

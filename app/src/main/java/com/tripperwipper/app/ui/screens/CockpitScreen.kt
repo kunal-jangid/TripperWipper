@@ -68,6 +68,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tripperwipper.app.ble.BikeProfile
 import com.tripperwipper.app.protocol.NavState
 import com.tripperwipper.app.protocol.TrafficHandedness
 import com.tripperwipper.app.protocol.TripperIcon
@@ -101,7 +102,8 @@ fun CockpitScreen(
     onInjectNavState: (NavState) -> Unit,
     onStartManualRide: () -> Unit,
     onEndRideNow: () -> Unit,
-    onToggleSimulatedRide: (Boolean) -> Unit
+    onToggleSimulatedRide: (Boolean) -> Unit,
+    bikeProfile: BikeProfile = BikeProfile.ROYAL_ENFIELD_HUNTER_350
 ) {
     var showPinDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
@@ -112,7 +114,7 @@ fun CockpitScreen(
             shape = OneUiShapes.CardShape,
             title = {
                 Text(
-                    text = "Enter Tripper Pod PIN",
+                    text = "Enter ${bikeProfile.displayUnitName} PIN",
                     color = HunterColors.CrispWhite,
                     fontWeight = FontWeight.Bold
                 )
@@ -176,7 +178,7 @@ fun CockpitScreen(
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "Royal Enfield Tripper Pod Companion",
+                    text = bikeProfile.companionSubtitle,
                     color = HunterColors.MutedSlate,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
@@ -212,7 +214,7 @@ fun CockpitScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Live Tripper Pod Mirror",
+                        text = "Live ${bikeProfile.displayUnitName} Mirror",
                         color = HunterColors.MutedSlate,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -237,6 +239,7 @@ fun CockpitScreen(
                 Box(modifier = Modifier.padding(vertical = 4.dp)) {
                     VirtualTripperPodCanvas(
                         podState = podState,
+                        brandUpper = bikeProfile.brandUpper,
                         modifier = if (isStandby) {
                             Modifier.clickable(onClick = onScanAndConnectClick)
                         } else Modifier
@@ -246,7 +249,7 @@ fun CockpitScreen(
                 if (isStandby) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Standby | Tap to scan & connect RE_DISP",
+                        text = "Standby | Tap to scan & connect ${bikeProfile.deviceLabel}",
                         color = HunterColors.MutedSlate,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
@@ -291,7 +294,7 @@ fun CockpitScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Tripper Pod (RE_DISP)",
+                                text = "${bikeProfile.displayUnitName} (${bikeProfile.deviceLabel})",
                                 color = HunterColors.MutedSlate,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -316,7 +319,7 @@ fun CockpitScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue)
                     ) {
                         Text(
-                            text = if (isConnected) "Reconnect RE_DISP" else "Scan & Connect RE_DISP",
+                            text = if (isConnected) "Reconnect ${bikeProfile.deviceLabel}" else "Scan & Connect ${bikeProfile.deviceLabel}",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1

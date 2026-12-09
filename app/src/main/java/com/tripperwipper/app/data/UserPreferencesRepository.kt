@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.tripperwipper.app.ble.BikeProfile
+import com.tripperwipper.app.ui.theme.DesignSystemPreset
 import com.tripperwipper.app.protocol.BottomLineMode
 import com.tripperwipper.app.protocol.DayNightMode
 import com.tripperwipper.app.protocol.IdleScreenMode
@@ -32,6 +34,39 @@ class UserPreferencesRepository(private val context: Context) {
         val DAY_NIGHT_MODE = stringPreferencesKey("day_night_mode")
         val TRAFFIC_HANDEDNESS = stringPreferencesKey("traffic_handedness")
         val MIN_RIDE_DISTANCE_METERS = intPreferencesKey("min_ride_distance_meters")
+        val BIKE_PROFILE = stringPreferencesKey("bike_profile")
+        val DIAGNOSTIC_LOGGING_ENABLED = booleanPreferencesKey("diagnostic_logging_enabled")
+        val DESIGN_PRESET = stringPreferencesKey("design_preset")
+    }
+
+    val designPresetFlow: Flow<DesignSystemPreset> = context.dataStore.data.map { prefs ->
+        DesignSystemPreset.fromId(prefs[Keys.DESIGN_PRESET])
+    }
+
+    suspend fun setDesignPreset(preset: DesignSystemPreset) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.DESIGN_PRESET] = preset.id
+        }
+    }
+
+    val bikeProfileFlow: Flow<BikeProfile> = context.dataStore.data.map { prefs ->
+        BikeProfile.fromId(prefs[Keys.BIKE_PROFILE])
+    }
+
+    suspend fun setBikeProfile(profile: BikeProfile) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.BIKE_PROFILE] = profile.id
+        }
+    }
+
+    val diagnosticLoggingEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.DIAGNOSTIC_LOGGING_ENABLED] ?: false
+    }
+
+    suspend fun setDiagnosticLoggingEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.DIAGNOSTIC_LOGGING_ENABLED] = enabled
+        }
     }
 
     val minRideDistanceMetersFlow: Flow<Int> = context.dataStore.data.map { prefs ->
