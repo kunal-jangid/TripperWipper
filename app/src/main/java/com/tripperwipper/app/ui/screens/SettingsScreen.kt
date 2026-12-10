@@ -83,6 +83,41 @@ fun SettingsScreen(
     designPreset: DesignSystemPreset = DesignSystemPreset.NORDIC_PRECISION,
     onUpdateDesignPreset: (DesignSystemPreset) -> Unit = {}
 ) {
+    var showForgotDialog by remember { mutableStateOf(false) }
+    if (showForgotDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showForgotDialog = false },
+            containerColor = HunterColors.OneUiSurface,
+            shape = OneUiShapes.CardShape,
+            title = {
+                Text(
+                    text = "${bikeProfile.deviceLabel} Forgotten",
+                    color = HunterColors.CrispWhite,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Saved pairing data for ${bikeProfile.deviceLabel} has been cleared. You can re-pair anytime.",
+                    color = HunterColors.MutedSlate,
+                    fontSize = 14.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showForgotDialog = false },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HunterColors.OneUiBlue,
+                        contentColor = HunterColors.OnPrimaryAccent
+                    )
+                ) {
+                    Text("OK", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -348,7 +383,10 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(2.dp))
                 OutlinedButton(
-                    onClick = onResetPairing,
+                    onClick = {
+                        onResetPairing()
+                        showForgotDialog = true
+                    },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()

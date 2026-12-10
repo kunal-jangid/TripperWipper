@@ -122,7 +122,7 @@ fun RidesScreen(
                         selectionMode = false
                         selectedIds = emptySet()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue)
+                    colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue, contentColor = HunterColors.OnPrimaryAccent)
                 ) {
                     Text("Save Group", color = Color.White)
                 }
@@ -200,7 +200,7 @@ fun RidesScreen(
                     Button(
                         onClick = { showGroupDialog = true },
                         shape = OneUiShapes.PillShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue),
+                        colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue, contentColor = HunterColors.OnPrimaryAccent),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.Folder, contentDescription = null, tint = Color.White)

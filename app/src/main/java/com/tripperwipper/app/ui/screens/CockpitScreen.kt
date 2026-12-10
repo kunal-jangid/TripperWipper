@@ -141,7 +141,7 @@ fun CockpitScreen(
                 Button(
                     enabled = pinInput.length == 6,
                     shape = OneUiShapes.PillShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue),
+                    colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue, contentColor = HunterColors.OnPrimaryAccent),
                     onClick = {
                         onSubmitPin(pinInput)
                         showPinDialog = false
@@ -316,7 +316,7 @@ fun CockpitScreen(
                             .fillMaxWidth()
                             .heightIn(min = 48.dp),
                         shape = OneUiShapes.PillShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue)
+                        colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue, contentColor = HunterColors.OnPrimaryAccent)
                     ) {
                         Text(
                             text = if (isConnected) "Reconnect ${bikeProfile.deviceLabel}" else "Scan & Connect ${bikeProfile.deviceLabel}",
@@ -439,7 +439,7 @@ fun CockpitScreen(
                                 .weight(1f)
                                 .heightIn(min = 48.dp),
                             shape = OneUiShapes.PillShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue),
+                            colors = ButtonDefaults.buttonColors(containerColor = HunterColors.OneUiBlue, contentColor = HunterColors.OnPrimaryAccent),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Text(

@@ -23,7 +23,6 @@ import androidx.core.view.WindowCompat
  * Samsung One UI 9 Adaptive Light & Dark Palette with Royal Enfield Hunter 350 accents.
  * Automatically adapts all surfaces, typography, and accents to the phone's system theme.
  */
-val LocalDesignPreset = staticCompositionLocalOf { DesignSystemPreset.NORDIC_PRECISION }
 val LocalBikeProfile = staticCompositionLocalOf { BikeProfile.ROYAL_ENFIELD_HUNTER_350 }
 
 object HunterColors {
@@ -32,9 +31,9 @@ object HunterColors {
         @ReadOnlyComposable
         get() {
             val dark = isSystemInDarkTheme()
-            return when (LocalDesignPreset.current) {
-                DesignSystemPreset.NORDIC_PRECISION -> if (dark) Color(0xFF111318) else Color(0xFFFAFAFC)
-                DesignSystemPreset.MOTO_MINIMAL -> if (dark) Color(0xFF0D0D0F) else Color(0xFFF7F7F5)
+            return when (LocalBikeProfile.current) {
+                BikeProfile.KTM_390_ADV_GEN3 -> if (dark) Color(0xFF0B0B0D) else Color(0xFFFFFFFF)
+                BikeProfile.ROYAL_ENFIELD_HUNTER_350 -> if (dark) Color(0xFF0A0D0A) else Color(0xFFFFFFFF)
             }
         }
 
@@ -43,9 +42,9 @@ object HunterColors {
         @ReadOnlyComposable
         get() {
             val dark = isSystemInDarkTheme()
-            return when (LocalDesignPreset.current) {
-                DesignSystemPreset.NORDIC_PRECISION -> if (dark) Color(0xFF181B22) else Color(0xFFFFFFFF)
-                DesignSystemPreset.MOTO_MINIMAL -> if (dark) Color(0xFF151518) else Color(0xFFFFFFFF)
+            return when (LocalBikeProfile.current) {
+                BikeProfile.KTM_390_ADV_GEN3 -> if (dark) Color(0xFF141418) else Color(0xFFFFF8F3)
+                BikeProfile.ROYAL_ENFIELD_HUNTER_350 -> if (dark) Color(0xFF121712) else Color(0xFFF3FAF4)
             }
         }
 
@@ -54,9 +53,9 @@ object HunterColors {
         @ReadOnlyComposable
         get() {
             val dark = isSystemInDarkTheme()
-            return when (LocalDesignPreset.current) {
-                DesignSystemPreset.NORDIC_PRECISION -> if (dark) Color(0xFF202530) else Color(0xFFF1F3F9)
-                DesignSystemPreset.MOTO_MINIMAL -> if (dark) Color(0xFF1E1E22) else Color(0xFFEFECE6)
+            return when (LocalBikeProfile.current) {
+                BikeProfile.KTM_390_ADV_GEN3 -> if (dark) Color(0xFF1E1E24) else Color(0xFFFFEFE3)
+                BikeProfile.ROYAL_ENFIELD_HUNTER_350 -> if (dark) Color(0xFF1B241B) else Color(0xFFE5F5E8)
             }
         }
 
@@ -65,9 +64,9 @@ object HunterColors {
         @ReadOnlyComposable
         get() {
             val dark = isSystemInDarkTheme()
-            return when (LocalDesignPreset.current) {
-                DesignSystemPreset.NORDIC_PRECISION -> if (dark) Color(0xFF283040) else Color(0xFFE2E8F0)
-                DesignSystemPreset.MOTO_MINIMAL -> if (dark) Color(0xFF2A2A2E) else Color(0xFFE4E2DC)
+            return when (LocalBikeProfile.current) {
+                BikeProfile.KTM_390_ADV_GEN3 -> if (dark) Color(0xFF2A2A32) else Color(0xFFF2D8C4)
+                BikeProfile.ROYAL_ENFIELD_HUNTER_350 -> if (dark) Color(0xFF263326) else Color(0xFFCDE6D2)
             }
         }
 
@@ -82,17 +81,27 @@ object HunterColors {
         @ReadOnlyComposable
         get() = OneUiElevated
 
-    // Primary accent: bike-adaptive in Moto Minimal, crisp blue in Nordic Precision
+    // Primary accent: Orange for KTM, Lemon/Pastel Green for Royal Enfield
     val OneUiBlue: Color
         @Composable
         @ReadOnlyComposable
         get() {
             val dark = isSystemInDarkTheme()
-            val isKtm = LocalBikeProfile.current == BikeProfile.KTM_390_ADV_GEN3
-            return if (LocalDesignPreset.current == DesignSystemPreset.MOTO_MINIMAL && isKtm) {
-                if (dark) Color(0xFFFF7A1A) else Color(0xFFE55B00)
-            } else {
-                if (dark) Color(0xFF3B82F6) else Color(0xFF1E40AF)
+            return when (LocalBikeProfile.current) {
+                BikeProfile.KTM_390_ADV_GEN3 -> if (dark) Color(0xFFFF6B00) else Color(0xFFE55B00)
+                BikeProfile.ROYAL_ENFIELD_HUNTER_350 -> if (dark) Color(0xFFAEEA00) else Color(0xFF2E7D32)
+            }
+        }
+
+    // High-contrast foreground text/icon color on OneUiBlue
+    val OnPrimaryAccent: Color
+        @Composable
+        @ReadOnlyComposable
+        get() {
+            val dark = isSystemInDarkTheme()
+            return when (LocalBikeProfile.current) {
+                BikeProfile.KTM_390_ADV_GEN3 -> Color(0xFFFFFFFF)
+                BikeProfile.ROYAL_ENFIELD_HUNTER_350 -> if (dark) Color(0xFF0A0D0A) else Color(0xFFFFFFFF)
             }
         }
 
@@ -173,7 +182,6 @@ private val HunterOneUiLightColorScheme = lightColorScheme(
 @Composable
 fun HunterTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    designPreset: DesignSystemPreset = DesignSystemPreset.NORDIC_PRECISION,
     bikeProfile: BikeProfile = BikeProfile.ROYAL_ENFIELD_HUNTER_350,
     content: @Composable () -> Unit
 ) {
@@ -193,7 +201,6 @@ fun HunterTheme(
     }
 
     CompositionLocalProvider(
-        LocalDesignPreset provides designPreset,
         LocalBikeProfile provides bikeProfile
     ) {
         MaterialTheme(

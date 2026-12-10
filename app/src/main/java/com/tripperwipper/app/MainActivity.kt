@@ -66,7 +66,6 @@ import com.tripperwipper.app.ble.BikeProfile
 import com.tripperwipper.app.data.UserPreferencesRepository
 import com.tripperwipper.app.logging.DiagnosticLogger
 import com.tripperwipper.app.ui.screens.SettingsScreen
-import com.tripperwipper.app.ui.theme.DesignSystemPreset
 import com.tripperwipper.app.ui.theme.HunterColors
 import com.tripperwipper.app.ui.theme.HunterTheme
 import java.util.concurrent.Executor
@@ -83,14 +82,17 @@ class MainActivity : ComponentActivity() {
             val prefsRepo = remember { UserPreferencesRepository(applicationContext) }
             val bikeProfile by prefsRepo.bikeProfileFlow.collectAsState(initial = BikeProfile.ROYAL_ENFIELD_HUNTER_350)
             val diagnosticLoggingEnabled by prefsRepo.diagnosticLoggingEnabledFlow.collectAsState(initial = false)
-            val designPreset by prefsRepo.designPresetFlow.collectAsState(initial = DesignSystemPreset.NORDIC_PRECISION)
 
             HunterTheme(
-                designPreset = designPreset,
                 bikeProfile = bikeProfile
             ) {
                 var selectedTab by remember { mutableIntStateOf(0) }
                 val blePhase by viewModel.blePhase.collectAsState()
+                LaunchedEffect(blePhase) {
+                    if (blePhase == com.tripperwipper.app.service.BleConnectionPhase.PIN_REQUIRED) {
+                        selectedTab = 0
+                    }
+                }
                 val podState by viewModel.virtualPodState.collectAsState()
                 val telemetry by viewModel.liveTelemetry.collectAsState()
                 val deskSimEnabled by viewModel.deskSimulatorEnabled.collectAsState()
@@ -171,7 +173,6 @@ class MainActivity : ComponentActivity() {
                 val prefsRepo = remember { UserPreferencesRepository(applicationContext) }
                 val bikeProfile by prefsRepo.bikeProfileFlow.collectAsState(initial = BikeProfile.ROYAL_ENFIELD_HUNTER_350)
                 val diagnosticLoggingEnabled by prefsRepo.diagnosticLoggingEnabledFlow.collectAsState(initial = false)
-                val designPreset by prefsRepo.designPresetFlow.collectAsState(initial = DesignSystemPreset.NORDIC_PRECISION)
 
                 val exportBackupLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.CreateDocument("application/zip")
@@ -348,10 +349,6 @@ class MainActivity : ComponentActivity() {
                                 onClearDiagnosticLogs = {
                                     DiagnosticLogger.clear()
                                     Toast.makeText(this@MainActivity, "Diagnostic log cleared", Toast.LENGTH_SHORT).show()
-                                },
-                                designPreset = designPreset,
-                                onUpdateDesignPreset = { preset ->
-                                    coroutineScope.launch { prefsRepo.setDesignPreset(preset) }
                                 },
                                 onExportBackup = {
                                     exportBackupLauncher.launch("TripperWipper-Backup.zip")
